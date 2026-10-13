@@ -13,9 +13,10 @@ app.innerHTML = `<h1>RETORNOS — Ui16</h1>
 <button id="reset">VOLTAR AO EQUILÍBRIO</button>
 </div>
 
-<div class="master mutePanel">
-<h2>MUTE</h2>
-<button id="muteGroup1" class="muteButton">OFF</button>
+<div class="master combinedMutePanel">
+<h2>MUTE GERAL — PA + AUXILIARES</h2>
+<button id="combinedMuteButton" class="combinedMuteButton" disabled>LENDO ESTADO DOS MUTES...</button>
+<div id="combinedMuteStatus" class="combinedMuteNote">Acompanha o Mute Group 01 do PA e os canais 1, 2 e 5–12 dos AUX 1, 2 e 3. Mutes individuais do PA são independentes do grupo.</div>
 </div>
 
 <div class="individuals">
@@ -51,16 +52,107 @@ const status=document.getElementById("status");
 const master=document.getElementById("master");
 const masterValue=document.getElementById("masterValue");
 const muteGroup1=conn.muteGroup(1);
-const muteGroupButton=document.getElementById("muteGroup1");
+const combinedMuteButton=document.getElementById("combinedMuteButton");
+const combinedMuteStatus=document.getElementById("combinedMuteStatus");
+
+// Combined mute behavior copied from the HTML test that was validated on the physical Ui16.
+// PA mute group is tracked separately from individual channel mutes.
+// AUX mute state is tracked for each channel in each AUX, so a partial state is never
+// incorrectly displayed as if all target sends were muted.
+const auxInputMutes=[];
+const auxMuteStates=new Map();
+let muteGroupState=null;
+let muteActionPending=false;
+const channelsToMute=[1,2,5,6,7,8,9,10,11,12];
+
+function auxMutedCount(){
+ return Array.from(auxMuteStates.values()).filter(v=>v===true).length;
+}
+function auxStatesReady(){
+ return auxMuteStates.size===30 && Array.from(auxMuteStates.values()).every(v=>v!==null);
+}
+function allMuteStatesReady(){
+ return auxStatesReady() && muteGroupState!==null;
+}
+function allAuxTargetsMuted(){
+ return auxStatesReady() && auxMutedCount()===auxMuteStates.size;
+}
+function syncCombinedMuteButton(){
+ if(!allMuteStatesReady()){
+  combinedMuteButton.disabled=true;
+  combinedMuteButton.textContent="LENDO ESTADO DOS MUTES...";
+  return;
+ }
+ combinedMuteButton.disabled=muteActionPending;
+ const count=auxMutedCount();
+ const total=auxMuteStates.size;
+ const groupOn=Boolean(muteGroupState);
+ const auxAll=count===total;
+ const complete=groupOn && auxAll;
+
+ if(complete){
+  combinedMuteButton.textContent="DESATIVAR MUTE — PA + AUX";
+  combinedMuteButton.style.background="#a22";
+  combinedMuteStatus.textContent=`Conjunto completo: Mute Group 01 do PA ativo e ${count}/${total} mutes AUX ativos. Clique para desativar o grupo e desmutar os canais selecionados dos AUX. Mutes individuais do PA permanecem independentes.`;
+ }else if(groupOn || count>0){
+  combinedMuteButton.textContent="COMPLETAR MUTE — PA + AUX";
+  combinedMuteButton.style.background="#a66";
+  combinedMuteStatus.textContent=`ESTADO PARCIAL: Grupo 01 do PA ${groupOn?"ATIVO":"inativo"}; ${count}/${total} mutes AUX ativos. Clique para completar o conjunto.`;
+ }else{
+  combinedMuteButton.textContent="MUTAR PA + AUXILIARES";
+  combinedMuteButton.style.background="#333";
+  combinedMuteStatus.textContent=`Conjunto desativado: Grupo 01 do PA inativo e ${count}/${total} mutes AUX ativos. Clique para ativar todos.`;
+ }
+}
+
+for(let auxNo=1;auxNo<=3;auxNo++){
+ for(const channelNo of channelsToMute){
+  const channel=conn.aux(auxNo).input(channelNo);
+  const key=`${auxNo}-${channelNo}`;
+  auxInputMutes.push({auxNo,channelNo,key,channel});
+  auxMuteStates.set(key,null);
+  channel.mute$.subscribe(state=>{
+   auxMuteStates.set(key,Boolean(state));
+   syncCombinedMuteButton();
+  });
+ }
+}
 
 muteGroup1.state$.subscribe(state=>{
- const muted=Boolean(state);
- muteGroupButton.textContent=muted?"ON":"OFF";
- muteGroupButton.style.background=muted?"#b22":"#333";
+ muteGroupState=Boolean(state);
+ syncCombinedMuteButton();
 });
 
-muteGroupButton.addEventListener("click",()=>{
- muteGroup1.toggle();
+combinedMuteButton.addEventListener("click",()=>{
+ if(!allMuteStatesReady() || muteActionPending)return;
+ muteActionPending=true;
+ combinedMuteButton.disabled=true;
+
+ // Only clear the combined set when the group and every monitored AUX send are active.
+ // If the state is partial, complete the set instead.
+ const shouldClear=Boolean(muteGroupState) && allAuxTargetsMuted();
+ try{
+  if(shouldClear){
+   for(const {key,channel} of auxInputMutes){
+    if(auxMuteStates.get(key)===true) channel.unmute();
+   }
+   if(muteGroupState) muteGroup1.toggle();
+   combinedMuteStatus.textContent="Enviando desativação do Grupo 01 e dos mutes AUX selecionados...";
+  }else{
+   for(const {key,channel} of auxInputMutes){
+    if(auxMuteStates.get(key)!==true) channel.mute();
+   }
+   if(!muteGroupState) muteGroup1.toggle();
+   combinedMuteStatus.textContent="Completando o mute do Grupo 01 e dos AUX selecionados...";
+  }
+ }catch(err){
+  combinedMuteStatus.textContent="Falha ao enviar os comandos. Confira a conexão com a Ui16.";
+ }finally{
+  setTimeout(()=>{
+   muteActionPending=false;
+   syncCombinedMuteButton();
+  },1000);
+ }
 });
 
 let current=[null,null,null];
