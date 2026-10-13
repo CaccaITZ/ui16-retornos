@@ -157,6 +157,7 @@ combinedMuteButton.addEventListener("click",()=>{
 
 let current=[null,null,null];
 let base=[null,null,null];
+let initialBase=[null,null,null]; // níveis originais lidos da mesa ao conectar
 let masterOffset=0;
 let ready=false;
 let internal=false;
@@ -174,6 +175,7 @@ aux.forEach((a,i)=>{
    vals[i].textContent=dbText(current[i]);
    if(!internal && !ready && current.every(v=>v!==null && !Number.isNaN(v))){
      base=[...current];
+     initialBase=[...current];
      sliders.forEach((s,j)=>s.value=Number.isFinite(base[j])?base[j]:-100);
      ready=true;
      status.textContent="CONECTADO — FRENTE, BATERIA e TECLADO";
@@ -202,7 +204,7 @@ function applyMaster(){
  if(!ready)return;
  internal=true;
  aux.forEach((a,i)=>{
-   let target=Number.isFinite(base[i])?base[i]+masterOffset:masterOffset;
+   let target=base[i]===-Infinity?-Infinity:(Number.isFinite(base[i])?base[i]+masterOffset:masterOffset);
    target=clamp(target);
    a.setFaderLevelDB(target<=-79?-Infinity:target);
  });
@@ -228,8 +230,13 @@ sliders.forEach((s,i)=>{
 });
 
 document.getElementById("reset").addEventListener("click",()=>{
+ if(!ready)return;
+ // Restaura os três níveis AUX registrados na conexão inicial, além de zerar o master.
  masterOffset=0;
  master.value=0;
  masterValue.textContent="0.0 dB";
+ base=[...initialBase];
+ sliders.forEach((slider,i)=>slider.value=Number.isFinite(base[i])?base[i]:-100);
  applyMaster();
+ vals.forEach((el,i)=>el.textContent=dbText(base[i]));
 });
