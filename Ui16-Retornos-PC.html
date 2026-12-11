@@ -49,8 +49,8 @@ function clamp(v){return Math.max(-100,Math.min(10,v))}
 function updateSceneButtons(){
  const found=availableSnapshots.length>0;
  for(const [name,button] of Object.entries(sceneButtons))button.disabled=!found||!availableSnapshots.includes(name)||sceneLoading;
- if(!found)sceneStatus.textContent="Show CENA GERAL não foi encontrado na mesa.";
- else{const missing=Object.values(SNAPSHOTS).filter(n=>!availableSnapshots.includes(n));sceneStatus.textContent=missing.length?"Show encontrado, mas falta o Snapshot: "+missing.join(", "):"Show CENA GERAL confirmado. Cena ativa: "+(currentSnapshot||"não identificada")+"."}
+ if(!found)sceneStatus.textContent="Show CENA GERAL localizado, mas a lista de Snapshots veio vazia. Solicitando atualização...";
+ else{const missing=Object.values(SNAPSHOTS).filter(n=>!availableSnapshots.includes(n));sceneStatus.textContent=missing.length?"Snapshots recebidos da mesa: "+availableSnapshots.join(" | ")+". Não localizados: "+missing.join(", "):"Show CENA GERAL confirmado. Cena ativa: "+(currentSnapshot||"não identificada")+"."}
 }
 async function loadScene(name){
  if(sceneLoading||!availableSnapshots.includes(name))return;
@@ -61,14 +61,26 @@ async function loadScene(name){
 }
 sceneButtons.Louvor.addEventListener("click",()=>loadScene(SNAPSHOTS.louvor));
 sceneButtons.Mensagem.addEventListener("click",()=>loadScene(SNAPSHOTS.mensagem));
-conn.shows.shows$.subscribe(shows=>{availableSnapshots=shows?.[SHOW_NAME]?.snapshots||[];updateSceneButtons()});
+conn.shows.shows$.subscribe(shows=>{
+ console.log("[Ui16] Shows/Snapshots recebidos:",shows);
+ const show=shows?.[SHOW_NAME];
+ availableSnapshots=Array.isArray(show?.snapshots)?show.snapshots:[];
+ updateSceneButtons();
+});
+
 conn.shows.currentSnapshot$.subscribe(s=>{currentSnapshot=s||null;if(currentSnapshot)sceneStatus.textContent="Cena ativa na mesa: "+currentSnapshot});
 aux.forEach((a,i)=>a.faderLevelDB$.subscribe(v=>{
  current[i]=Number(v);vals[i].textContent=dbText(current[i]);
  if(!internal&&!ready&&current.every(v=>v!==null&&!Number.isNaN(v))){base=[...current];initialBase=[...current];sliders.forEach((s,j)=>s.value=Number.isFinite(base[j])?base[j]:-100);ready=true;status.textContent="CONECTADO — FRENTE, BATERIA e TECLADO";status.style.color="#7f7"}
  if(!internal&&ready){base[i]=current[i];sliders[i].value=Number.isFinite(current[i])?current[i]:-100}
 }));
-conn.status$.subscribe(s=>{if(s.type==="OPEN"){status.textContent=ready?"CONECTADO — Ui16 "+IP:"CONECTADO — lendo AUX...";status.style.color="#7f7"}else if(s.type==="ERROR"){status.textContent="ERRO DE CONEXÃO";status.style.color="#f77"}});
+conn.status$.subscribe(s=>{
+ if(s.type==="OPEN"){
+  status.textContent=ready?"CONECTADO — Ui16 "+IP:"CONECTADO — lendo AUX...";
+  status.style.color="#7f7";
+  setTimeout(()=>{try{conn.shows.refreshShows();console.log("[Ui16] Solicitada atualização da lista de Shows/Snapshots")}catch(e){console.error("[Ui16] Erro ao atualizar Shows:",e)}},700);
+ }else if(s.type==="ERROR"){status.textContent="ERRO DE CONEXÃO";status.style.color="#f77"}
+});
 conn.connect();
 function applyMaster(){if(!ready)return;internal=true;aux.forEach((a,i)=>{let target=base[i]===-Infinity?-Infinity:(Number.isFinite(base[i])?base[i]+masterOffset:masterOffset);target=clamp(target);a.setFaderLevelDB(target<=-79?-Infinity:target)});setTimeout(()=>internal=false,60)}
 master.addEventListener("input",()=>{masterOffset=Number(master.value);masterValue.textContent=(masterOffset>=0?"+":"")+masterOffset.toFixed(1)+" dB";applyMaster()});
