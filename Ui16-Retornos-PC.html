@@ -33,7 +33,7 @@ button:disabled{opacity:.45;cursor:not-allowed}.sceneButtons{display:grid;grid-t
 <div class="card"><h2>TECLADO</h2><div id="v3" class="value">--</div><input id="f3" type="range" min="-100" max="10" step="0.1"></div>
 </div></div>
 <script type="module">
-import { SoundcraftUI } from "https://cdn.skypack.dev/soundcraft-ui-connection@7.0.3";
+import { SoundcraftUI } from "https://cdn.jsdelivr.net/npm/soundcraft-ui-connection@7.0.3/index.mjs";
 const IP="192.168.10.101",SHOW_NAME="CENA GERAL";
 const SNAPSHOTS={louvor:"Louvor",mensagem:"Mensagem"};
 const conn=new SoundcraftUI(IP),aux=[conn.master.aux(1),conn.master.aux(2),conn.master.aux(3)];
