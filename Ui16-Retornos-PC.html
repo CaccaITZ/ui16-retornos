@@ -50,7 +50,7 @@ function updateSceneButtons(){
  const found=availableSnapshots.length>0;
  for(const [name,button] of Object.entries(sceneButtons))button.disabled=!found||!availableSnapshots.includes(name)||sceneLoading;
  if(!found)sceneStatus.textContent="Show CENA GERAL não foi encontrado na mesa.";
- else{const missing=Object.values(SNAPSHOTS).filter(n=>!availableSnapshots.includes(n));sceneStatus.textContent=missing.length?"Show encontrado, mas falta o Snapshot: "+missing.join(", "):"Show CENA GERAL confirmado. Cena ativa: "+(currentSnapshot||"não identificada")+".")}
+ else{const missing=Object.values(SNAPSHOTS).filter(n=>!availableSnapshots.includes(n));sceneStatus.textContent=missing.length?"Show encontrado, mas falta o Snapshot: "+missing.join(", "):"Show CENA GERAL confirmado. Cena ativa: "+(currentSnapshot||"não identificada")+"."}
 }
 async function loadScene(name){
  if(sceneLoading||!availableSnapshots.includes(name))return;
