@@ -47,7 +47,7 @@ let masterOffset=0,ready=false,internal=false,sceneLoading=false,connected=false
 function dbText(v){if(v===null||Number.isNaN(v))return "--";if(!Number.isFinite(v)||v<=-79)return "-∞ dB";return Number(v).toFixed(1)+" dB"}
 function clamp(v){return Math.max(-100,Math.min(10,v))}
 function updateSceneButtons(){
- for(const button of Object.values(sceneButtons))button.disabled=!connected||sceneLoading;
+ for(const button of Object.values(sceneButtons))button.disabled=false;
  const missing=Object.values(SNAPSHOTS).filter(n=>!availableSnapshots.includes(n));
  if(availableSnapshots.length===0){
   sceneStatus.textContent="Conectado à mesa. Aguardando lista de Snapshots...";
@@ -58,19 +58,22 @@ function updateSceneButtons(){
  }
 }
 async function loadScene(name){
- if(sceneLoading||!connected)return;
+ if(!connected){sceneStatus.textContent="A conexão com a mesa não está ativa.";return;}
  sceneLoading=true;
+ console.log("[Ui16] Solicitando Snapshot:",SHOW_NAME,name);
  updateSceneButtons();
  sceneStatus.textContent="Enviando comando para carregar "+name+"...";
  try{
-  conn.shows.loadSnapshot(SHOW_NAME,name);
-  sceneStatus.textContent="Comando de carregamento enviado: "+name+".";
+  await conn.shows.loadSnapshot(SHOW_NAME,name);
+  sceneStatus.textContent="Comando enviado para carregar "+name+". Confira a cena ativa na mesa.";
+  console.log("[Ui16] loadSnapshot concluído:",name);
  }catch(e){
   sceneStatus.textContent="Erro ao enviar "+name+": "+(e?.message||e);
   console.error("[Ui16] Falha no loadSnapshot:",e);
  }finally{
   sceneLoading=false;
   updateSceneButtons();
+  console.log("[Ui16] Botões liberados novamente.");
  }
 }
 sceneButtons["LOUVOR"].addEventListener("click",()=>loadScene(SNAPSHOTS.louvor));
