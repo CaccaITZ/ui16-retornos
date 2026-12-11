@@ -70,7 +70,7 @@ function updateSceneButtons(){
  }
 }
 async function loadScene(snapshotName){
- if(sceneLoading||!availableSnapshots.includes(snapshotName))return;
+ if(sceneLoading||!connected)return;
  sceneLoading=true;
  updateSceneButtons();
  sceneStatus.textContent="Carregando cena "+snapshotName+"...";
