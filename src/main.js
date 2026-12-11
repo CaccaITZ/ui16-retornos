@@ -40,8 +40,8 @@ const master=document.getElementById("master");
 const masterValue=document.getElementById("masterValue");
 const sceneStatus=document.getElementById("sceneStatus");
 const sceneButtons={
- Louvor:document.getElementById("sceneLouvor"),
- Mensagem:document.getElementById("sceneMensagem")
+ "LOUVOR":document.getElementById("sceneLouvor"),
+ "MENSAGEM":document.getElementById("sceneMensagem")
 };
 let availableSnapshots=[];
 let currentSnapshot=null;
@@ -85,8 +85,8 @@ async function loadScene(snapshotName){
   updateSceneButtons();
  }
 }
-sceneButtons.Louvor.addEventListener("click",()=>loadScene(SNAPSHOTS.louvor));
-sceneButtons.Mensagem.addEventListener("click",()=>loadScene(SNAPSHOTS.mensagem));
+sceneButtons["LOUVOR"].addEventListener("click",()=>loadScene(SNAPSHOTS.louvor));
+sceneButtons["MENSAGEM"].addEventListener("click",()=>loadScene(SNAPSHOTS.mensagem));
 
 conn.shows.shows$.subscribe(shows=>{
  const show=shows?.[SHOW_NAME];
