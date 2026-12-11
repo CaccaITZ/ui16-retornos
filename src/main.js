@@ -11,6 +11,7 @@ app.innerHTML = `<h1>RETORNOS — Ui16</h1>
 <button id="sceneLouvor" disabled>LOUVOR</button>
 <button id="sceneMensagem" disabled>MENSAGEM</button>
 </div>
+<button id="saveScene" class="wideButton" disabled>SALVAR CENA ATUAL</button>
 <div id="sceneStatus" class="sceneStatus">Aguardando confirmação das cenas na mesa...</div>
 </div>
 
@@ -19,6 +20,7 @@ app.innerHTML = `<h1>RETORNOS — Ui16</h1>
 <div id="masterValue" class="value">0.0 dB</div>
 <input id="master" type="range" min="-100" max="10" step="0.1" value="0">
 <small>Este controle sobe/baixa FRENTE, BATERIA e TECLADO juntos. 0 dB = sem alteração.</small>
+<small>VOLTAR AO EQUILÍBRIO devolve os três retornos aos valores salvos na cena ativa.</small>
 <button id="reset">VOLTAR AO EQUILÍBRIO</button>
 </div>
 
@@ -35,6 +37,12 @@ const SNAPSHOTS={louvor:"LOUVOR",mensagem:"MENSAGEM"};
 const SCENE_CONFIRM_TIMEOUT=5000;
 // Tempo de espera pela lista de Shows antes de avisar que ela não chegou.
 const SHOW_LIST_TIMEOUT=8000;
+// Tempo para a mesa assentar a cena antes de capturar os níveis de equilíbrio.
+const SCENE_SETTLE_MS=900;
+// Tempo limite para a mesa confirmar o retorno ao equilíbrio.
+const RESTORE_CONFIRM_TIMEOUT=5000;
+// Janela para confirmar a gravação da cena (toque duplo).
+const SAVE_CONFIRM_WINDOW=6000;
 const conn=new SoundcraftUI(IP);
 const aux=[conn.master.aux(1),conn.master.aux(2),conn.master.aux(3)];
 const vals=[1,2,3].map(i=>document.getElementById("v"+i));
@@ -47,6 +55,7 @@ const sceneButtons={
  "LOUVOR":document.getElementById("sceneLouvor"),
  "MENSAGEM":document.getElementById("sceneMensagem")
 };
+const saveButton=document.getElementById("saveScene");
 let availableSnapshots=[];
 let currentSnapshot=null;
 let current=[null,null,null],base=[null,null,null],initialBase=[null,null,null];
@@ -55,6 +64,12 @@ let masterOffset=0,ready=false,internal=false,connected=false;
 let pendingScene=null,pendingTimer=null,listTimer=null;
 // confirmedScene: última cena confirmada pela mesa (mantém a mensagem visível).
 let confirmedScene=null;
+// equilibrium: níveis de referência — os valores salvos na cena ativa.
+let equilibrium=[null,null,null],equilibriumTimer=null;
+// pendingRestore: restauração de equilíbrio aguardando confirmação da mesa.
+let pendingRestore=null,restoreTimer=null;
+// saveArmed: primeira toque em SALVAR arma a gravação; o segundo confirma.
+let saveArmed=false,saveTimer=null;
 let showNames=[],showsReceived=false;
 
 function dbText(v){
@@ -121,6 +136,8 @@ function sameName(a,b){
 function updateSceneButtons(){
  // Os botões ficam sempre habilitados; o bloqueio de clique é feito por pendingScene.
  for(const button of Object.values(sceneButtons))button.disabled=false;
+ // Só dá para salvar quando há uma cena carregada na mesa.
+ if(saveButton)saveButton.disabled=!currentSnapshot;
 }
 function refreshSceneStatus(){
  // Não sobrescreve a mensagem enquanto há um comando em andamento.
@@ -199,6 +216,80 @@ async function loadScene(snapshotName){
 sceneButtons["LOUVOR"].addEventListener("click",()=>loadScene(SNAPSHOTS.louvor));
 sceneButtons["MENSAGEM"].addEventListener("click",()=>loadScene(SNAPSHOTS.mensagem));
 
+// A cena ativa é a referência do "equilíbrio": quando a mesa termina de
+// aplicar a cena, os níveis dos retornos viram o ponto de retorno do botão.
+function captureEquilibrium(){
+ clearTimeout(equilibriumTimer);
+ equilibriumTimer=setTimeout(()=>{
+  if(current.every(v=>v!==null&&!Number.isNaN(v))){
+   equilibrium=[...current];
+   console.log("[Ui16] Equilíbrio capturado da cena:",currentSnapshot,equilibrium);
+  }
+ },SCENE_SETTLE_MS);
+}
+function isSilence(v){return !Number.isFinite(v)||v<=-79;}
+function levelsMatch(target){
+ return target.every((v,i)=>{
+  const c=current[i];
+  if(isSilence(v)&&isSilence(c))return true;
+  if(isSilence(v)||isSilence(c))return false;
+  return Math.abs(c-v)<0.5;
+ });
+}
+async function restoreEquilibrium(){
+ if(!connected){setSceneStatus("A conexão com a mesa não está ativa.");return;}
+ if(!ready){setSceneStatus("Aguarde a leitura dos retornos antes de restaurar.");return;}
+ if(!equilibrium.every(v=>v!==null&&!Number.isNaN(v))){
+  setSceneStatus("Ainda não há níveis de referência salvos para restaurar.");
+  return;
+ }
+ const target=[...equilibrium];
+ setSceneStatus("Voltando ao equilíbrio da cena...");
+ console.log("[Ui16] Restaurando equilíbrio:",target);
+ internal=true;
+ aux.forEach((a,i)=>{
+  const v=target[i];
+  a.setFaderLevelDB(isSilence(v)?-Infinity:v);
+ });
+ setTimeout(()=>internal=false,60);
+ pendingRestore={target};
+ clearTimeout(restoreTimer);
+ restoreTimer=setTimeout(()=>{
+  if(!pendingRestore)return;
+  pendingRestore=null;
+  setSceneStatus("A mesa não confirmou o retorno ao equilíbrio.");
+  console.warn("[Ui16] Sem confirmação do equilíbrio:",target,"| atual:",current);
+ },RESTORE_CONFIRM_TIMEOUT);
+}
+async function saveCurrentScene(){
+ if(!connected){setSceneStatus("A conexão com a mesa não está ativa.");return;}
+ if(!ready){setSceneStatus("Aguarde a leitura dos retornos antes de salvar.");return;}
+ const snap=currentSnapshot;
+ if(!snap){setSceneStatus("Nenhuma cena está carregada na mesa — não há o que salvar.");return;}
+ if(!saveArmed){
+  // Primeiro toque só arma: a gravação sobrescreve a cena, então pede confirmação.
+  saveArmed=true;
+  clearTimeout(saveTimer);
+  saveTimer=setTimeout(()=>{saveArmed=false;},SAVE_CONFIRM_WINDOW);
+  setSceneStatus("SALVAR CENA ATUAL vai SOBRESCREVER a cena '"+snap+"' com o estado atual da mesa. Toque de novo para confirmar.");
+  console.warn("[Ui16] Gravação armada para o snapshot:",snap);
+  return;
+ }
+ clearTimeout(saveTimer);
+ saveArmed=false;
+ try{
+  // saveSnapshot SOBRESCREVE o snapshot existente — não cria uma cena nova.
+  conn.shows.saveSnapshot(SHOW_NAME,snap);
+  equilibrium=[...current];
+  setSceneStatus("Cena '"+snap+"' sobrescrita com os valores atuais.");
+  console.log("[Ui16] Snapshot salvo:",SHOW_NAME,snap,"| níveis:",current);
+ }catch(error){
+  setSceneStatus("Erro ao salvar a cena: "+(error?.message||error));
+  console.error("[Ui16] Falha no saveSnapshot:",error);
+ }
+}
+saveButton.addEventListener("click",()=>saveCurrentScene());
+
 conn.shows.shows$.subscribe(shows=>{
  console.log("[Ui16] Shows/Snapshots recebidos:",shows);
  showNames=Object.keys(shows||{});
@@ -211,17 +302,18 @@ conn.shows.shows$.subscribe(shows=>{
 
 conn.shows.currentSnapshot$.subscribe(snapshot=>{
  currentSnapshot=snapshot||null;
- if(pendingScene){
-  if(sameName(currentSnapshot,pendingScene)){
-   clearPending();
-   confirmedScene=currentSnapshot;
-   setSceneStatus("Cena carregada: "+currentSnapshot);
-   console.log("[Ui16] Cena confirmada pela mesa:",currentSnapshot);
-   updateSceneButtons();
-  }
-  return;
+ if(pendingScene&&sameName(currentSnapshot,pendingScene)){
+  clearPending();
+  confirmedScene=currentSnapshot;
+  console.log("[Ui16] Cena confirmada pela mesa:",currentSnapshot);
  }
- if(currentSnapshot)setSceneStatus("Cena ativa na mesa: "+currentSnapshot);
+ updateSceneButtons();
+ if(currentSnapshot){
+  // a cena ativa passa a ser a referência do equilíbrio
+  captureEquilibrium();
+  if(confirmedScene&&sameName(currentSnapshot,confirmedScene))setSceneStatus("Cena carregada: "+currentSnapshot);
+  else setSceneStatus("Cena ativa na mesa: "+currentSnapshot);
+ }
 });
 
 aux.forEach((a,i)=>{
@@ -230,6 +322,8 @@ aux.forEach((a,i)=>{
   vals[i].textContent=dbText(current[i]);
   if(!internal&&!ready&&current.every(v=>v!==null&&!Number.isNaN(v))){
    base=current.map(v=>v-masterOffset);initialBase=[...current];
+   // Sem cena carregada, o equilíbrio é o nível com que o app abriu.
+   equilibrium=[...current];
    sliders.forEach((s,j)=>s.value=Number.isFinite(base[j])?base[j]:-100);
    ready=true;
    status.textContent="CONECTADO — FRENTE, BATERIA e TECLADO";
@@ -241,6 +335,11 @@ aux.forEach((a,i)=>{
    // mesa, e os níveis iam "deslocando" sozinhos a cada movimento do master.
    base[i]=current[i]-masterOffset;
    sliders[i].value=Number.isFinite(current[i])?current[i]:-100;
+  }
+  if(pendingRestore&&levelsMatch(pendingRestore.target)){
+   clearTimeout(restoreTimer);pendingRestore=null;
+   setSceneStatus("Equilíbrio restaurado.");
+   console.log("[Ui16] Equilíbrio confirmado pela mesa.");
   }
  });
 });
@@ -302,11 +401,4 @@ sliders.forEach((s,i)=>{
   vals[i].textContent=dbText(target);
  });
 });
-document.getElementById("reset").addEventListener("click",()=>{
- if(!ready)return;
- masterOffset=0;master.value=0;masterValue.textContent="0.0 dB";
- base=[...initialBase];
- sliders.forEach((slider,i)=>slider.value=Number.isFinite(base[i])?base[i]:-100);
- applyMaster();
- vals.forEach((el,i)=>el.textContent=dbText(base[i]));
-});
+document.getElementById("reset").addEventListener("click",()=>{restoreEquilibrium();});

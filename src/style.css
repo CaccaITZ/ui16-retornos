@@ -10,6 +10,7 @@ button{margin-top:15px;padding:12px 18px;border:0;border-radius:8px;background:#
 button:disabled{opacity:.45;cursor:not-allowed}.sceneButtons{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:12px}
 .sceneButtons button{min-height:70px;font-size:19px;background:#28523a}.sceneButtons button:last-child{background:#354b70}
 .sceneStatus{text-align:center;color:#aaa;font-size:13px;line-height:1.45;margin-top:12px}
+.wideButton{width:100%;margin-top:12px;background:#4a3b6b}
 
 /* --- Proteção contra toque acidental nos faders ---------------------------
    O <input type="range"> do Chromium muda o valor quando o dedo apenas
