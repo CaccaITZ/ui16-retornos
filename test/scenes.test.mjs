@@ -139,7 +139,9 @@ function makeTimers() {
 
 /* --------------------------- extração --------------------------- */
 function sourceFromMainJs() {
-  return readFileSync(join(repo, "src", "main.js"), "utf8")
+  // Permite apontar a suíte para outra versão do main.js (regressão).
+  const path = process.env.SCENES_TEST_MAIN_JS || join(repo, "src", "main.js");
+  return readFileSync(path, "utf8")
     .replace(/^\s*import[^\n]*\n/gm, "")
     .trim();
 }
@@ -151,7 +153,7 @@ function sourceFromHtml() {
 }
 
 /* --------------------------- boot --------------------------- */
-function boot(source) {
+function boot(source, opts = {}) {
   FakeUI.instances = [];
   const els = new Map();
   const document = {
@@ -161,7 +163,11 @@ function boot(source) {
     },
   };
   const timers = makeTimers();
-  const schedule = (fn) => timers.setTimeout(fn, 120); // eco da mesa: ~120 ms
+  // Atraso do eco da mesa. 120 ms é o caso comum; 20 ms simula uma rede
+  // local rápida, onde o eco chegava dentro da antiga janela de 60 ms e o
+  // app ficava sem acompanhar a mesa.
+  const echoDelay = opts.echoDelay ?? 120;
+  const schedule = (fn) => timers.setTimeout(fn, echoDelay);
   const logs = [];
   const fakeConsole = {
     log: (...a) => logs.push(a.map(String).join(" ")),
@@ -662,6 +668,36 @@ function sceneBalanceScenarios(name, source) {
       t.conn.auxList[0].calls[n[0]] === -20,
       "[equilíbrio] após salvar, volta ao nível que foi salvo",
       String(t.conn.auxList[0].calls[n[0]])
+    );
+  }
+
+  // 5. O app TEMPRE de acompanhar a mesa, mesmo com eco rápido (20 ms).
+  //    Era aqui que o botão VOLTAR AO EQUILÍBRIO mexia na mesa e o app não.
+  for (const echoDelay of [120, 20]) {
+    const t = boot(source, { echoDelay });
+    t.conn.status$.next({ type: "OPEN" });
+    t.conn.auxList.forEach((a, i) => a.faderLevelDB$.next([-12, -8, -10][i]));
+    t.conn.shows.currentSnapshot$.next("LOUVOR");
+    t.conn.auxList.forEach((a, i) => a.faderLevelDB$.next([-5, -6, -7][i]));
+    t.timers.advance(1200);
+    dragTo(t, "f1", 100, 140, -20);
+    t.timers.advance(300);
+    t.click("reset");
+    t.timers.advance(300);
+    ok(
+      String(t.els.get("f1").value) === "-5",
+      `[equilíbrio] eco em ${echoDelay} ms: o fader do app volta para -5`,
+      `f1 = ${t.els.get("f1").value}`
+    );
+    ok(
+      t.text("v1") === "-5.0 dB",
+      `[equilíbrio] eco em ${echoDelay} ms: o rótulo do app volta para -5.0 dB`,
+      `v1 = ${t.text("v1")}`
+    );
+    ok(
+      t.text("masterValue") === "0.0 dB",
+      `[equilíbrio] eco em ${echoDelay} ms: o controle geral volta para 0 dB`,
+      t.text("masterValue")
     );
   }
 }
