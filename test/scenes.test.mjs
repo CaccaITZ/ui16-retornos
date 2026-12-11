@@ -20,6 +20,7 @@ const repo = join(here, "..");
 
 /* ------------------------------ fake DOM ------------------------------ */
 function makeElement(id) {
+  const classes = new Set();
   const el = {
     id,
     textContent: "",
@@ -27,6 +28,11 @@ function makeElement(id) {
     value: "",
     disabled: false,
     style: {},
+    classList: {
+      add: (c) => classes.add(c),
+      remove: (c) => classes.delete(c),
+      contains: (c) => classes.has(c),
+    },
     listeners: {},
     addEventListener(type, fn) {
       (this.listeners[type] = this.listeners[type] || []).push(fn);
@@ -68,8 +74,10 @@ class FakeShows {
 class FakeAux {
   constructor() {
     this.faderLevelDB$ = new FakeSubject();
+    this.calls = [];
   }
   setFaderLevelDB(v) {
+    this.calls.push(v);
     this.faderLevelDB$.next(v);
   }
 }
@@ -78,7 +86,14 @@ class FakeUI {
   constructor(ip) {
     this.ip = ip;
     this.status$ = new FakeSubject();
-    this.master = { aux: () => new FakeAux() };
+    this.auxList = [];
+    this.master = {
+      aux: () => {
+        const a = new FakeAux();
+        this.auxList.push(a);
+        return a;
+      },
+    };
     this.shows = new FakeShows();
     FakeUI.instances.push(this);
   }
@@ -329,6 +344,149 @@ function scenarios(name, source) {
 
 scenarios("src/main.js", sourceFromMainJs());
 scenarios("Ui16-Retornos-PC.html", sourceFromHtml());
+
+/* ------------------- proteção contra toque acidental ------------------- */
+function sliderScenarios(name, source) {
+  console.log(`\n=== ${name} — proteção dos faders ===`);
+
+  const ready = (t) => t.conn.auxList.forEach((a) => a.faderLevelDB$.next(-10));
+
+  // 1. Toque acidental: o Chromium aplica o "pulinho" do valor no toque.
+  {
+    const t = boot(source);
+    ready(t);
+    const s = t.els.get("f1");
+    const before = s.value;
+    const calls = t.conn.auxList[0].calls.length;
+    s.dispatch("pointerdown", { clientX: 120, clientY: 300 });
+    s.value = "-45";
+    s.dispatch("input", {});
+    ok(
+      t.conn.auxList[0].calls.length === calls,
+      "[toque acidental] não envia comando ao mixer",
+      String(t.conn.auxList[0].calls.length)
+    );
+    ok(String(s.value) === String(before), "[toque acidental] devolve o valor anterior", `${s.value} != ${before}`);
+    s.dispatch("pointerup", { clientX: 120, clientY: 300 });
+  }
+
+  // 2. Arrasto legítimo: aplica e envia para a mesa.
+  {
+    const t = boot(source);
+    ready(t);
+    const s = t.els.get("f1");
+    s.dispatch("pointerdown", { clientX: 120, clientY: 300 });
+    s.dispatch("pointermove", { clientX: 180, clientY: 300 });
+    s.value = "-45";
+    s.dispatch("input", {});
+    ok(
+      t.conn.auxList[0].calls.length === 1,
+      "[arrasto] envia comando ao mixer",
+      String(t.conn.auxList[0].calls.length)
+    );
+    ok(t.conn.auxList[0].calls[0] === -45, "[arrasto] envia o valor arrastado", String(t.conn.auxList[0].calls[0]));
+  }
+
+  // 3. Rolagem iniciada sobre o fader: o toque já pulou o valor, o navegador
+  //    depois assume a rolagem e cancela o ponteiro.
+  {
+    const t = boot(source);
+    ready(t);
+    const s = t.els.get("f2");
+    const before = s.value;
+    const calls = t.conn.auxList[1].calls.length;
+    s.dispatch("pointerdown", { clientX: 120, clientY: 300 });
+    s.value = "-33";
+    s.dispatch("input", {});
+    s.dispatch("pointermove", { clientX: 122, clientY: 420 });
+    s.dispatch("pointercancel", {});
+    ok(t.conn.auxList[1].calls.length === calls, "[rolagem] não envia comando ao mixer");
+    ok(String(s.value) === String(before), "[rolagem] devolve o valor anterior", `${s.value} != ${before}`);
+  }
+
+  // 4. Gesto cancelado não pode contaminar o próximo uso do fader.
+  {
+    const t = boot(source);
+    ready(t);
+    const s = t.els.get("f2");
+    s.dispatch("pointerdown", { clientX: 120, clientY: 300 });
+    s.dispatch("pointercancel", {});
+    s.value = "-33";
+    s.dispatch("input", {});
+    const calls = t.conn.auxList[1].calls.length;
+    s.dispatch("pointerdown", { clientX: 120, clientY: 300 });
+    s.dispatch("pointermove", { clientX: 200, clientY: 300 });
+    s.value = "-12";
+    s.dispatch("input", {});
+    ok(
+      t.conn.auxList[1].calls.length === calls + 1,
+      "[após cancelamento] o próximo arrasto funciona normalmente",
+      String(t.conn.auxList[1].calls.length)
+    );
+  }
+
+  // 5. Teclado (sem ponteiro): aplica normalmente.
+  {
+    const t = boot(source);
+    ready(t);
+    const s = t.els.get("f3");
+    s.value = "-22";
+    s.dispatch("input", {});
+    ok(
+      t.conn.auxList[2].calls.length === 1,
+      "[teclado] aplica o valor",
+      String(t.conn.auxList[2].calls.length)
+    );
+  }
+
+  // 6. Master: toque acidental não mexe em nenhum AUX.
+  {
+    const t = boot(source);
+    ready(t);
+    const m = t.els.get("master");
+    const before = m.value;
+    const calls = t.conn.auxList.map((a) => a.calls.length);
+    m.dispatch("pointerdown", { clientX: 120, clientY: 300 });
+    m.value = "6";
+    m.dispatch("input", {});
+    const after = t.conn.auxList.map((a) => a.calls.length);
+    ok(JSON.stringify(calls) === JSON.stringify(after), "[master] toque acidental não altera nenhum AUX");
+    ok(String(m.value) === String(before), "[master] devolve o valor anterior");
+  }
+
+  // 7. Master: arrasto legítimo ajusta os três AUX.
+  {
+    const t = boot(source);
+    ready(t);
+    const m = t.els.get("master");
+    m.dispatch("pointerdown", { clientX: 120, clientY: 300 });
+    m.dispatch("pointermove", { clientX: 180, clientY: 300 });
+    m.value = "6";
+    m.dispatch("input", {});
+    ok(
+      t.conn.auxList.every((a) => a.calls.length === 1),
+      "[master] arrasto ajusta os três AUX",
+      JSON.stringify(t.conn.auxList.map((a) => a.calls.length))
+    );
+  }
+}
+
+sliderScenarios("src/main.js", sourceFromMainJs());
+sliderScenarios("Ui16-Retornos-PC.html", sourceFromHtml());
+
+/* ------------------- CSS de proteção ------------------- */
+console.log("\n=== CSS de proteção ===");
+{
+  const css = readFileSync(join(repo, "src", "style.css"), "utf8");
+  ok(css.includes("touch-action:pan-y"), "[css] fader horizontal/master reserva o arrasto vertical ao navegador");
+  ok(css.includes("touch-action:pan-x"), "[css] fader vertical reserva o arrasto horizontal ao navegador");
+  ok(css.includes("input.grabbed"), "[css] existe estado visual durante o arrasto");
+
+  const html = readFileSync(join(repo, "Ui16-Retornos-PC.html"), "utf8");
+  ok(html.includes("touch-action:pan-y"), "[css/html] proteção presente no HTML de PC");
+  ok(html.includes("touch-action:pan-x"), "[css/html] proteção presente no HTML de PC");
+  ok(html.includes("input.grabbed"), "[css/html] estado visual presente no HTML de PC");
+}
 
 console.log(`\n${checks - failures.length}/${checks} verificações OK`);
 if (failures.length) {
