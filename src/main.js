@@ -63,6 +63,55 @@ function dbText(v){
  return Number(v).toFixed(1)+" dB";
 }
 function clamp(v){return Math.max(-100,Math.min(10,v));}
+
+// --- Proteção contra toque acidental nos faders ---------------------------
+// O <input type="range"> do Chromium muda o valor quando o dedo apenas encosta
+// no controle. Ao rolar a tela (ou no gesto de fechar o app) o dedo escorrega
+// e "toca" no fader, mudando o volume sem a pessoa querer.
+// Aqui a alteração só vale quando o dedo realmente ARRASTOU. Um toque seco —
+// ou o gesto de rolagem que o navegador cancela — é descartado e o valor
+// volta ao que estava antes.
+// Retorna uma função que deve ser chamada no handler de "input": devolve
+// false quando a alteração foi acidental (e já desfez a mudança no slider).
+const DRAG_SLOP=6; // px: abaixo disso o dedo só encostou
+function protectSlider(slider){
+ let armed=false,dragged=false,cancelled=false,before=0,startX=0,startY=0;
+ slider.addEventListener("pointerdown",e=>{
+  armed=true;dragged=false;cancelled=false;before=slider.value;
+  startX=e.clientX||0;startY=e.clientY||0;
+  slider.classList.add("grabbed");
+ });
+ slider.addEventListener("pointermove",e=>{
+  if(!armed)return;
+  const dx=Math.abs((e.clientX||0)-startX),dy=Math.abs((e.clientY||0)-startY);
+  if(dx>DRAG_SLOP||dy>DRAG_SLOP)dragged=true;
+ });
+ // pointercancel chega quando o navegador assume o gesto para rolar a página.
+ slider.addEventListener("pointercancel",()=>{
+  armed=false;dragged=false;cancelled=true;
+  slider.classList.remove("grabbed");
+ });
+ slider.addEventListener("pointerup",()=>{
+  slider.classList.remove("grabbed");
+  // O "click"/"input" do mesmo toque vem logo depois do pointerup, ainda na
+  // mesma tarefa: por isso a limpeza é adiada para o próximo ciclo.
+  setTimeout(()=>{armed=false;dragged=false;},0);
+ });
+ return function accept(){
+  // Alteração vinda de um gesto que o navegador cancelou (rolagem).
+  if(cancelled){
+   slider.value=before;cancelled=false;armed=false;dragged=false;
+   return false;
+  }
+  // Toque sem arrasto: o Chromium pulou o valor, então desfaz.
+  if(armed&&!dragged){
+   slider.value=before;armed=false;dragged=false;
+   return false;
+  }
+  armed=false;dragged=false;
+  return true;
+ };
+}
 function setSceneStatus(text){sceneStatus.textContent=text;}
 // Comparação tolerant a maiúsculas/minúsculas e espaços: a mesa pode gravar
 // "Louvor" enquanto o app pede "LOUVOR".
@@ -230,14 +279,18 @@ function applyMaster(){
  });
  setTimeout(()=>internal=false,60);
 }
+const acceptMaster=protectSlider(master);
 master.addEventListener("input",()=>{
+ if(!acceptMaster())return; // toque acidental: descarta e devolve o valor anterior
  masterOffset=Number(master.value);
  masterValue.textContent=(masterOffset>=0?"+":"")+masterOffset.toFixed(1)+" dB";
  applyMaster();
 });
 sliders.forEach((s,i)=>{
+ const accept=protectSlider(s);
  s.addEventListener("input",()=>{
   if(!ready)return;
+  if(!accept())return; // toque acidental: descarta e devolve o valor anterior
   const target=Number(s.value);
   base[i]=target-masterOffset;
   internal=true;
