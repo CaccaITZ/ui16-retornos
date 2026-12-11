@@ -56,35 +56,32 @@ function dbText(v){
 function clamp(v){return Math.max(-100,Math.min(10,v));}
 
 function updateSceneButtons(){
- const showExists=availableSnapshots.length>0;
- for(const [name,button] of Object.entries(sceneButtons)){
-  button.disabled=!showExists||!availableSnapshots.includes(name)||sceneLoading;
- }
- if(!showExists){
-  sceneStatus.textContent="Show CENA GERAL não foi encontrado na mesa.";
- }else{
+  for(const button of Object.values(sceneButtons)) button.disabled=!connected||sceneLoading;
   const missing=Object.values(SNAPSHOTS).filter(name=>!availableSnapshots.includes(name));
-  sceneStatus.textContent=missing.length
-   ?"Show encontrado, mas falta o Snapshot: "+missing.join(", ")
-   :"Show CENA GERAL confirmado. Cena carregada: "+(currentSnapshot||"não identificada")+".";
+  if(availableSnapshots.length===0){
+   sceneStatus.textContent="Conectado à mesa. Aguardando lista de Snapshots...";
+  }else if(missing.length){
+   sceneStatus.textContent="Snapshots recebidos: "+availableSnapshots.join(" | ")+". Não localizados: "+missing.join(", ");
+  }else{
+   sceneStatus.textContent="Show CENA GERAL confirmado. Cena ativa: "+(currentSnapshot||"não identificada")+".";
+  }
  }
-}
 async function loadScene(snapshotName){
- if(sceneLoading||!connected)return;
- sceneLoading=true;
- updateSceneButtons();
- sceneStatus.textContent="Carregando cena "+snapshotName+"...";
- try{
-  await conn.shows.loadSnapshot(SHOW_NAME,snapshotName);
-  sceneStatus.textContent="Comando enviado: "+snapshotName+". Aguardando confirmação da mesa...";
- }catch(error){
-  sceneStatus.textContent="Não foi possível carregar "+snapshotName+". Verifique a conexão.";
-  console.error(error);
- }finally{
-  sceneLoading=false;
+  if(sceneLoading||!connected)return;
+  sceneLoading=true;
   updateSceneButtons();
+  sceneStatus.textContent="Enviando comando para carregar "+snapshotName+"...";
+  try{
+   conn.shows.loadSnapshot(SHOW_NAME,snapshotName);
+   sceneStatus.textContent="Comando de carregamento enviado: "+snapshotName+".";
+  }catch(error){
+   sceneStatus.textContent="Erro ao enviar "+snapshotName+": "+(error?.message||error);
+   console.error("[Ui16] Falha no loadSnapshot:",error);
+  }finally{
+   sceneLoading=false;
+   updateSceneButtons();
+  }
  }
-}
 sceneButtons["LOUVOR"].addEventListener("click",()=>loadScene(SNAPSHOTS.louvor));
 sceneButtons["MENSAGEM"].addEventListener("click",()=>loadScene(SNAPSHOTS.mensagem));
 
