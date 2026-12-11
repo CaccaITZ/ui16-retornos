@@ -62,10 +62,14 @@ class FakeShows {
     this.shows$ = new FakeSubject();
     this.currentSnapshot$ = new FakeSubject();
     this.sent = [];
+    this.saved = [];
     this.refreshed = 0;
   }
   loadSnapshot(show, snapshot) {
     this.sent.push([show, snapshot]);
+  }
+  saveSnapshot(show, snapshot) {
+    this.saved.push([show, snapshot]);
   }
   refreshShows() {
     this.refreshed++;
@@ -565,6 +569,105 @@ function masterScenarios(name, source) {
 
 masterScenarios("src/main.js", sourceFromMainJs());
 masterScenarios("Ui16-Retornos-PC.html", sourceFromHtml());
+
+/* ------------------- equilíbrio e gravação da cena ------------------- */
+function sceneBalanceScenarios(name, source) {
+  console.log(`\n=== ${name} — equilíbrio e SALVAR CENA ATUAL ===`);
+
+  const dragTo = (t, id, px0, px1, value) => {
+    const s = t.els.get(id);
+    s.dispatch("pointerdown", { clientX: px0, clientY: 300 });
+    s.dispatch("pointermove", { clientX: px1, clientY: 300 });
+    s.value = String(value);
+    s.dispatch("input", {});
+    s.dispatch("pointerup", { clientX: px1, clientY: 300 });
+  };
+
+  // 1. Sem cena carregada, o botão de salvar fica desabilitado e não grava.
+  {
+    const t = boot(source);
+    t.conn.status$.next({ type: "OPEN" });
+    t.conn.auxList.forEach((a, i) => a.faderLevelDB$.next([-12, -8, -10][i]));
+    ok(t.els.get("saveScene").disabled === true, "[salvar] desabilitado sem cena carregada");
+    t.click("saveScene");
+    has(t.text("sceneStatus"), "não há o que salvar", "[salvar] sem cena explica o motivo");
+    ok(t.conn.shows.saved.length === 0, "[salvar] sem cena não grava nada");
+  }
+
+  // 2. Com cena: o primeiro toque só arma, o segundo grava.
+  {
+    const t = boot(source);
+    t.conn.status$.next({ type: "OPEN" });
+    t.conn.auxList.forEach((a, i) => a.faderLevelDB$.next([-12, -8, -10][i]));
+    t.conn.shows.currentSnapshot$.next("LOUVOR");
+    ok(t.els.get("saveScene").disabled === false, "[salvar] habilitado com cena carregada");
+    t.click("saveScene");
+    has(t.text("sceneStatus"), "SOBRESCREVER", "[salvar] primeiro toque pede confirmação");
+    ok(t.conn.shows.saved.length === 0, "[salvar] primeiro toque não grava");
+    t.click("saveScene");
+    ok(
+      JSON.stringify(t.conn.shows.saved) === JSON.stringify([["CENA GERAL", "LOUVOR"]]),
+      "[salvar] segundo toque SOBRESCREVE a cena existente (não cria outra)",
+      JSON.stringify(t.conn.shows.saved)
+    );
+    has(t.text("sceneStatus"), "sobrescrita", "[salvar] confirma a gravação");
+  }
+
+  // 3. O equilíbrio volta a ser o da cena ativa, não o de quando o app abriu.
+  {
+    const t = boot(source);
+    t.conn.status$.next({ type: "OPEN" });
+    t.conn.auxList.forEach((a, i) => a.faderLevelDB$.next([-12, -8, -10][i]));
+    t.conn.shows.shows$.next({ "CENA GERAL": { snapshots: ["LOUVOR", "MENSAGEM"], cues: [] } });
+    // a mesa aplica a cena: o snapshot muda e os faders vão para os novos valores
+    t.conn.shows.currentSnapshot$.next("LOUVOR");
+    t.conn.auxList.forEach((a, i) => a.faderLevelDB$.next([-5, -6, -7][i]));
+    t.timers.advance(1200); // a mesa assenta a cena
+    // o usuário mexe no FRENTE
+    dragTo(t, "f1", 100, 140, -20);
+    t.timers.advance(300);
+    const n = t.conn.auxList.map((a) => a.calls.length);
+    t.click("reset");
+    t.timers.advance(400);
+    ok(
+      t.conn.auxList[0].calls[n[0]] === -5,
+      "[equilíbrio] restaura o nível SALVO NA CENA (-5, e não os -12 de abertura)",
+      String(t.conn.auxList[0].calls[n[0]])
+    );
+    ok(
+      t.conn.auxList[1].calls[n[1]] === -6 && t.conn.auxList[2].calls[n[2]] === -7,
+      "[equilíbrio] restaura BATERIA e TECLADO da cena",
+      JSON.stringify(t.conn.auxList.map((a, i) => a.calls[n[i]]))
+    );
+    has(t.text("sceneStatus"), "Equilíbrio restaurado", "[equilíbrio] a mesa confirma o retorno");
+  }
+
+  // 4. Depois de salvar, o equilíbrio passa a ser o estado atual.
+  {
+    const t = boot(source);
+    t.conn.status$.next({ type: "OPEN" });
+    t.conn.auxList.forEach((a, i) => a.faderLevelDB$.next([-12, -8, -10][i]));
+    t.conn.shows.currentSnapshot$.next("LOUVOR");
+    t.conn.auxList.forEach((a, i) => a.faderLevelDB$.next([-5, -6, -7][i]));
+    t.timers.advance(1200);
+    dragTo(t, "f1", 100, 140, -20);
+    t.timers.advance(300);
+    t.click("saveScene");
+    t.click("saveScene"); // confirma
+    t.timers.advance(300);
+    const n = t.conn.auxList.map((a) => a.calls.length);
+    t.click("reset");
+    t.timers.advance(400);
+    ok(
+      t.conn.auxList[0].calls[n[0]] === -20,
+      "[equilíbrio] após salvar, volta ao nível que foi salvo",
+      String(t.conn.auxList[0].calls[n[0]])
+    );
+  }
+}
+
+sceneBalanceScenarios("src/main.js", sourceFromMainJs());
+sceneBalanceScenarios("Ui16-Retornos-PC.html", sourceFromHtml());
 
 /* ------------------- CSS de proteção ------------------- */
 console.log("\n=== CSS de proteção ===");
