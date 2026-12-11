@@ -72,24 +72,27 @@ class FakeShows {
   }
 }
 class FakeAux {
-  constructor() {
+  constructor(schedule) {
     this.faderLevelDB$ = new FakeSubject();
     this.calls = [];
+    this.schedule = schedule;
   }
   setFaderLevelDB(v) {
     this.calls.push(v);
-    this.faderLevelDB$.next(v);
+    // A mesa responde depois (ida e volta de WebSocket), como no aparelho real.
+    // Esse atraso é o que expõe o bug de acumulação do offset do master.
+    this.schedule(() => this.faderLevelDB$.next(v));
   }
 }
 class FakeUI {
   static instances = [];
-  constructor(ip) {
+  constructor(ip, schedule) {
     this.ip = ip;
     this.status$ = new FakeSubject();
     this.auxList = [];
     this.master = {
       aux: () => {
-        const a = new FakeAux();
+        const a = new FakeAux(schedule);
         this.auxList.push(a);
         return a;
       },
@@ -154,6 +157,7 @@ function boot(source) {
     },
   };
   const timers = makeTimers();
+  const schedule = (fn) => timers.setTimeout(fn, 120); // eco da mesa: ~120 ms
   const logs = [];
   const fakeConsole = {
     log: (...a) => logs.push(a.map(String).join(" ")),
@@ -168,7 +172,11 @@ function boot(source) {
     globalThis: undefined,
   };
   ctx.globalThis = ctx;
-  ctx.__SoundcraftUI = FakeUI;
+  ctx.__SoundcraftUI = class extends FakeUI {
+    constructor(ip) {
+      super(ip, schedule);
+    }
+  };
   const wrapped = "const SoundcraftUI=globalThis.__SoundcraftUI;\n" + source;
   runInNewContext(wrapped, ctx, { filename: "app.js" });
   const conn = FakeUI.instances[0];
@@ -473,6 +481,90 @@ function sliderScenarios(name, source) {
 
 sliderScenarios("src/main.js", sourceFromMainJs());
 sliderScenarios("Ui16-Retornos-PC.html", sourceFromHtml());
+
+/* ------------------- controle geral não acumula offset ------------------- */
+function masterScenarios(name, source) {
+  console.log(`\n=== ${name} — controle geral (master) ===`);
+
+  /** arrasta um controle: o valor final é o que o app recebe */
+  const dragTo = (t, id, px0, px1, value) => {
+    const s = t.els.get(id);
+    s.dispatch("pointerdown", { clientX: px0, clientY: 300 });
+    s.dispatch("pointermove", { clientX: px1, clientY: 300 });
+    s.value = String(value);
+    s.dispatch("input", {});
+    s.dispatch("pointerup", { clientX: px1, clientY: 300 });
+  };
+  const sent = (t, from) => JSON.stringify(t.conn.auxList.map((a, i) => a.calls.slice(from[i])));
+
+  // 1. O offset do master não pode se somar a cada eco da mesa.
+  {
+    const t = boot(source);
+    t.conn.auxList.forEach((a, i) => a.faderLevelDB$.next([-12, -8, -10][i]));
+    const n0 = t.conn.auxList.map((a) => a.calls.length);
+    dragTo(t, "master", 100, 160, 3);
+    t.timers.advance(300);
+    ok(
+      sent(t, n0) === JSON.stringify([[-9], [-5], [-7]]),
+      "[master] 1o movimento aplica o offset uma vez",
+      sent(t, n0)
+    );
+    const n1 = t.conn.auxList.map((a) => a.calls.length);
+    dragTo(t, "master", 100, 170, 4);
+    t.timers.advance(300);
+    ok(
+      sent(t, n1) === JSON.stringify([[-8], [-4], [-6]]),
+      "[master] 2o movimento NÃO acumula o offset anterior",
+      sent(t, n1)
+    );
+  }
+
+  // 2. Arrastar um fader com o master deslocado manda o nível absoluto mostrado.
+  {
+    const t = boot(source);
+    t.conn.auxList.forEach((a, i) => a.faderLevelDB$.next([-12, -8, -10][i]));
+    dragTo(t, "master", 100, 160, 3);
+    t.timers.advance(300);
+    const n = t.conn.auxList[0].calls.length;
+    dragTo(t, "f1", 100, 140, -5);
+    ok(
+      t.conn.auxList[0].calls[n] === -5,
+      "[fader com master deslocado] envia o nível absoluto exibido",
+      String(t.conn.auxList[0].calls[n])
+    );
+    t.timers.advance(300);
+    const n2 = t.conn.auxList[0].calls.length;
+    dragTo(t, "master", 100, 170, 4);
+    t.timers.advance(300);
+    // O master é um offset RELATIVO: foi de +3 para +4, então FRENTE sobe
+    // 1 dB (de -5 para -4). Antes da correção, o offset anterior ficava
+    // preso no valor base e o nível ia para outro lugar.
+    ok(
+      t.conn.auxList[0].calls[n2] === -4,
+      "[master] continua relativo ao arrasto do fader",
+      String(t.conn.auxList[0].calls[n2])
+    );
+  }
+
+  // 3. Um toque acidental no master não desloca nada.
+  {
+    const t = boot(source);
+    t.conn.auxList.forEach((a, i) => a.faderLevelDB$.next([-12, -8, -10][i]));
+    const n = t.conn.auxList.map((a) => a.calls.length);
+    const m = t.els.get("master");
+    m.dispatch("pointerdown", { clientX: 120, clientY: 300 });
+    m.value = "7";
+    m.dispatch("input", {});
+    m.dispatch("pointerup", { clientX: 120, clientY: 300 });
+    ok(
+      JSON.stringify(n) === JSON.stringify(t.conn.auxList.map((a) => a.calls.length)),
+      "[master] toque acidental não envia comando"
+    );
+  }
+}
+
+masterScenarios("src/main.js", sourceFromMainJs());
+masterScenarios("Ui16-Retornos-PC.html", sourceFromHtml());
 
 /* ------------------- CSS de proteção ------------------- */
 console.log("\n=== CSS de proteção ===");
