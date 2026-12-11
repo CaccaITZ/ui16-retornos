@@ -30,7 +30,7 @@ app.innerHTML = `<h1>RETORNOS — Ui16</h1>
 
 const IP="192.168.10.101";
 const SHOW_NAME="CENA GERAL";
-const SNAPSHOTS={louvor:"Louvor",mensagem:"Mensagem"};
+const SNAPSHOTS={louvor:"LOUVOR",mensagem:"MENSAGEM"};
 const conn=new SoundcraftUI(IP);
 const aux=[conn.master.aux(1),conn.master.aux(2),conn.master.aux(3)];
 const vals=[1,2,3].map(i=>document.getElementById("v"+i));
