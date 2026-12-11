@@ -48,15 +48,30 @@ function dbText(v){if(v===null||Number.isNaN(v))return "--";if(!Number.isFinite(
 function clamp(v){return Math.max(-100,Math.min(10,v))}
 function updateSceneButtons(){
  for(const button of Object.values(sceneButtons))button.disabled=!connected||sceneLoading;
- if(!found)sceneStatus.textContent="Show CENA GERAL localizado, mas a lista de Snapshots veio vazia. Solicitando atualização...";
- else{const missing=Object.values(SNAPSHOTS).filter(n=>!availableSnapshots.includes(n));sceneStatus.textContent=missing.length?"Snapshots recebidos da mesa: "+availableSnapshots.join(" | ")+". Não localizados: "+missing.join(", "):"Show CENA GERAL confirmado. Cena ativa: "+(currentSnapshot||"não identificada")+"."}
+ const missing=Object.values(SNAPSHOTS).filter(n=>!availableSnapshots.includes(n));
+ if(availableSnapshots.length===0){
+  sceneStatus.textContent="Conectado à mesa. Aguardando lista de Snapshots...";
+ }else if(missing.length){
+  sceneStatus.textContent="Snapshots recebidos: "+availableSnapshots.join(" | ")+". Não localizados: "+missing.join(", ");
+ }else{
+  sceneStatus.textContent="Show CENA GERAL confirmado. Cena ativa: "+(currentSnapshot||"não identificada")+".";
+ }
 }
 async function loadScene(name){
  if(sceneLoading||!connected)return;
- sceneLoading=true;updateSceneButtons();sceneStatus.textContent="Carregando cena "+name+"...";
- try{await conn.shows.loadSnapshot(SHOW_NAME,name);sceneStatus.textContent="Comando enviado: "+name+". Aguardando confirmação da mesa..."}
- catch(e){sceneStatus.textContent="Falha ao carregar "+name+". Confira a conexão.";console.error(e)}
- finally{sceneLoading=false;updateSceneButtons()}
+ sceneLoading=true;
+ updateSceneButtons();
+ sceneStatus.textContent="Enviando comando para carregar "+name+"...";
+ try{
+  conn.shows.loadSnapshot(SHOW_NAME,name);
+  sceneStatus.textContent="Comando de carregamento enviado: "+name+".";
+ }catch(e){
+  sceneStatus.textContent="Erro ao enviar "+name+": "+(e?.message||e);
+  console.error("[Ui16] Falha no loadSnapshot:",e);
+ }finally{
+  sceneLoading=false;
+  updateSceneButtons();
+ }
 }
 sceneButtons["LOUVOR"].addEventListener("click",()=>loadScene(SNAPSHOTS.louvor));
 sceneButtons["MENSAGEM"].addEventListener("click",()=>loadScene(SNAPSHOTS.mensagem));
