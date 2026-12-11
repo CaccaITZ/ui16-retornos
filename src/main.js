@@ -229,14 +229,17 @@ aux.forEach((a,i)=>{
   current[i]=Number(v);
   vals[i].textContent=dbText(current[i]);
   if(!internal&&!ready&&current.every(v=>v!==null&&!Number.isNaN(v))){
-   base=[...current];initialBase=[...current];
+   base=current.map(v=>v-masterOffset);initialBase=[...current];
    sliders.forEach((s,j)=>s.value=Number.isFinite(base[j])?base[j]:-100);
    ready=true;
    status.textContent="CONECTADO — FRENTE, BATERIA e TECLADO";
    status.style.color="#7f7";
   }
   if(!internal&&ready){
-   base[i]=current[i];
+   // `base` guarda o nível SEM o deslocamento do controle geral. Guardar o
+   // valor absoluto aqui fazia o offset do master se somar a cada eco da
+   // mesa, e os níveis iam "deslocando" sozinhos a cada movimento do master.
+   base[i]=current[i]-masterOffset;
    sliders[i].value=Number.isFinite(current[i])?current[i]:-100;
   }
  });
