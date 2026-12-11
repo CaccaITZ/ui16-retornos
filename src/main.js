@@ -46,7 +46,7 @@ const sceneButtons={
 let availableSnapshots=[];
 let currentSnapshot=null;
 let current=[null,null,null],base=[null,null,null],initialBase=[null,null,null];
-let masterOffset=0,ready=false,internal=false,sceneLoading=false;
+let masterOffset=0,ready=false,internal=false,sceneLoading=false,connected=false;
 
 function dbText(v){
  if(v===null||Number.isNaN(v))return "--";
@@ -117,9 +117,11 @@ aux.forEach((a,i)=>{
 });
 conn.status$.subscribe(s=>{
  if(s.type==="OPEN"){
+  connected=true;
   status.textContent=ready?"CONECTADO — Ui16 "+IP:"CONECTADO — lendo AUX...";
   status.style.color="#7f7";
  }else if(s.type==="ERROR"){
+  connected=false;
   status.textContent="ERRO DE CONEXÃO";
   status.style.color="#f77";
  }
