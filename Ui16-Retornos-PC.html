@@ -35,7 +35,7 @@ button:disabled{opacity:.45;cursor:not-allowed}.sceneButtons{display:grid;grid-t
 <script type="module">
 import { SoundcraftUI } from "https://cdn.jsdelivr.net/npm/soundcraft-ui-connection@7.0.3/index.mjs";
 const IP="192.168.10.101",SHOW_NAME="CENA GERAL";
-const SNAPSHOTS={louvor:"Louvor",mensagem:"Mensagem"};
+const SNAPSHOTS={louvor:"LOUVOR",mensagem:"MENSAGEM"};
 const conn=new SoundcraftUI(IP),aux=[conn.master.aux(1),conn.master.aux(2),conn.master.aux(3)];
 const vals=[1,2,3].map(i=>document.getElementById("v"+i));
 const sliders=[1,2,3].map(i=>document.getElementById("f"+i));
