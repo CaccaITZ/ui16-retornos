@@ -75,7 +75,7 @@ const masterValue=document.getElementById("masterValue"),sceneStatus=document.ge
 const sceneButtons={"LOUVOR":document.getElementById("sceneLouvor"),"MENSAGEM":document.getElementById("sceneMensagem")};
 const saveButton=document.getElementById("saveScene");
 let availableSnapshots=[],currentSnapshot=null,current=[null,null,null],base=[null,null,null],initialBase=[null,null,null];
-let masterOffset=0,ready=false,internal=false,connected=false;
+let masterOffset=0,ready=false,connected=false;
 // pendingScene: nome da cena cujo comando foi enviado e ainda aguarda confirmação da mesa.
 let pendingScene=null,pendingTimer=null,listTimer=null;
 // confirmedScene: última cena confirmada pela mesa (mantém a mensagem visível).
@@ -253,12 +253,12 @@ async function restoreEquilibrium(){
  const target=[...equilibrium];
  setSceneStatus("Voltando ao equilíbrio da cena...");
  console.log("[Ui16] Restaurando equilíbrio:",target);
- internal=true;
+ // O equilíbrio são níveis absolutos: o controle geral volta para 0 dB.
+ masterOffset=0;master.value=0;masterValue.textContent="0.0 dB";
  aux.forEach((a,i)=>{
   const v=target[i];
   a.setFaderLevelDB(isSilence(v)?-Infinity:v);
  });
- setTimeout(()=>internal=false,60);
  pendingRestore={target};
  clearTimeout(restoreTimer);
  restoreTimer=setTimeout(()=>{
@@ -323,11 +323,12 @@ conn.shows.currentSnapshot$.subscribe(s=>{
 });
 aux.forEach((a,i)=>a.faderLevelDB$.subscribe(v=>{
  current[i]=Number(v);vals[i].textContent=dbText(current[i]);
- if(!internal&&!ready&&current.every(v=>v!==null&&!Number.isNaN(v))){base=current.map(v=>v-masterOffset);initialBase=[...current];equilibrium=[...current];sliders.forEach((s,j)=>s.value=Number.isFinite(base[j])?base[j]:-100);ready=true;status.textContent="CONECTADO — FRENTE, BATERIA e TECLADO";status.style.color="#7f7"}
+ if(!ready&&current.every(v=>v!==null&&!Number.isNaN(v))){base=current.map(v=>v-masterOffset);initialBase=[...current];equilibrium=[...current];sliders.forEach((s,j)=>s.value=Number.isFinite(base[j])?base[j]:-100);ready=true;status.textContent="CONECTADO — FRENTE, BATERIA e TECLADO";status.style.color="#7f7"}
+ // O eco da mesa é a fonte da verdade: o app sempre acompanha a mesa.
  // `base` guarda o nível SEM o deslocamento do controle geral. Guardar o
- // valor absoluto aqui fazia o offset do master se somar a cada eco da
- // mesa, e os níveis iam "deslocando" sozinhos a cada movimento do master.
- if(!internal&&ready){base[i]=current[i]-masterOffset;sliders[i].value=Number.isFinite(current[i])?current[i]:-100}
+ // valor absoluto aqui fazia o offset do master se somar a cada eco, e os
+ // níveis iam "deslocando" sozinhos a cada movimento do master.
+ if(ready){base[i]=current[i]-masterOffset;sliders[i].value=Number.isFinite(current[i])?current[i]:-100}
  if(pendingRestore&&levelsMatch(pendingRestore.target)){clearTimeout(restoreTimer);pendingRestore=null;setSceneStatus("Equilíbrio restaurado.");console.log("[Ui16] Equilíbrio confirmado pela mesa.")}
 }));
 conn.status$.subscribe(s=>{
@@ -354,7 +355,7 @@ conn.status$.subscribe(s=>{
  }
 });
 conn.connect();
-function applyMaster(){if(!ready)return;internal=true;aux.forEach((a,i)=>{let target=base[i]===-Infinity?-Infinity:(Number.isFinite(base[i])?base[i]+masterOffset:masterOffset);target=clamp(target);a.setFaderLevelDB(target<=-79?-Infinity:target)});setTimeout(()=>internal=false,60)}
+function applyMaster(){if(!ready)return;aux.forEach((a,i)=>{let target=base[i]===-Infinity?-Infinity:(Number.isFinite(base[i])?base[i]+masterOffset:masterOffset);target=clamp(target);a.setFaderLevelDB(target<=-79?-Infinity:target)})}
 const acceptMaster=protectSlider(master);
 master.addEventListener("input",()=>{
  if(!acceptMaster())return; // toque acidental: descarta e devolve o valor anterior
@@ -369,9 +370,7 @@ sliders.forEach((s,i)=>{
   if(!accept())return; // toque acidental: descarta e devolve o valor anterior
   const target=Number(s.value);
   base[i]=target-masterOffset;
-  internal=true;
   aux[i].setFaderLevelDB(target<=-79?-Infinity:target);
-  setTimeout(()=>internal=false,60);
   vals[i].textContent=dbText(target);
  });
 });

@@ -59,7 +59,7 @@ const saveButton=document.getElementById("saveScene");
 let availableSnapshots=[];
 let currentSnapshot=null;
 let current=[null,null,null],base=[null,null,null],initialBase=[null,null,null];
-let masterOffset=0,ready=false,internal=false,connected=false;
+let masterOffset=0,ready=false,connected=false;
 // pendingScene: nome da cena cujo comando foi enviado e ainda aguarda confirmação da mesa.
 let pendingScene=null,pendingTimer=null,listTimer=null;
 // confirmedScene: última cena confirmada pela mesa (mantém a mensagem visível).
@@ -246,12 +246,12 @@ async function restoreEquilibrium(){
  const target=[...equilibrium];
  setSceneStatus("Voltando ao equilíbrio da cena...");
  console.log("[Ui16] Restaurando equilíbrio:",target);
- internal=true;
+ // O equilíbrio são níveis absolutos: o controle geral volta para 0 dB.
+ masterOffset=0;master.value=0;masterValue.textContent="0.0 dB";
  aux.forEach((a,i)=>{
   const v=target[i];
   a.setFaderLevelDB(isSilence(v)?-Infinity:v);
  });
- setTimeout(()=>internal=false,60);
  pendingRestore={target};
  clearTimeout(restoreTimer);
  restoreTimer=setTimeout(()=>{
@@ -320,7 +320,7 @@ aux.forEach((a,i)=>{
  a.faderLevelDB$.subscribe(v=>{
   current[i]=Number(v);
   vals[i].textContent=dbText(current[i]);
-  if(!internal&&!ready&&current.every(v=>v!==null&&!Number.isNaN(v))){
+  if(!ready&&current.every(v=>v!==null&&!Number.isNaN(v))){
    base=current.map(v=>v-masterOffset);initialBase=[...current];
    // Sem cena carregada, o equilíbrio é o nível com que o app abriu.
    equilibrium=[...current];
@@ -329,10 +329,11 @@ aux.forEach((a,i)=>{
    status.textContent="CONECTADO — FRENTE, BATERIA e TECLADO";
    status.style.color="#7f7";
   }
-  if(!internal&&ready){
+  if(ready){
+   // O eco da mesa é a fonte da verdade: o app sempre acompanha a mesa.
    // `base` guarda o nível SEM o deslocamento do controle geral. Guardar o
-   // valor absoluto aqui fazia o offset do master se somar a cada eco da
-   // mesa, e os níveis iam "deslocando" sozinhos a cada movimento do master.
+   // valor absoluto aqui fazia o offset do master se somar a cada eco, e os
+   // níveis iam "deslocando" sozinhos a cada movimento do master.
    base[i]=current[i]-masterOffset;
    sliders[i].value=Number.isFinite(current[i])?current[i]:-100;
   }
@@ -373,13 +374,11 @@ conn.connect();
 
 function applyMaster(){
  if(!ready)return;
- internal=true;
  aux.forEach((a,i)=>{
   let target=base[i]===-Infinity?-Infinity:(Number.isFinite(base[i])?base[i]+masterOffset:masterOffset);
   target=clamp(target);
   a.setFaderLevelDB(target<=-79?-Infinity:target);
  });
- setTimeout(()=>internal=false,60);
 }
 const acceptMaster=protectSlider(master);
 master.addEventListener("input",()=>{
@@ -395,9 +394,7 @@ sliders.forEach((s,i)=>{
   if(!accept())return; // toque acidental: descarta e devolve o valor anterior
   const target=Number(s.value);
   base[i]=target-masterOffset;
-  internal=true;
   aux[i].setFaderLevelDB(target<=-79?-Infinity:target);
-  setTimeout(()=>internal=false,60);
   vals[i].textContent=dbText(target);
  });
 });
