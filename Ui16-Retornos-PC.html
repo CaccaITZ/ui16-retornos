@@ -41,7 +41,7 @@ const vals=[1,2,3].map(i=>document.getElementById("v"+i));
 const sliders=[1,2,3].map(i=>document.getElementById("f"+i));
 const status=document.getElementById("status"),master=document.getElementById("master");
 const masterValue=document.getElementById("masterValue"),sceneStatus=document.getElementById("sceneStatus");
-const sceneButtons={Louvor:document.getElementById("sceneLouvor"),Mensagem:document.getElementById("sceneMensagem")};
+const sceneButtons={"LOUVOR":document.getElementById("sceneLouvor"),"MENSAGEM":document.getElementById("sceneMensagem")};
 let availableSnapshots=[],currentSnapshot=null,current=[null,null,null],base=[null,null,null],initialBase=[null,null,null];
 let masterOffset=0,ready=false,internal=false,sceneLoading=false;
 function dbText(v){if(v===null||Number.isNaN(v))return "--";if(!Number.isFinite(v)||v<=-79)return "-∞ dB";return Number(v).toFixed(1)+" dB"}
@@ -59,8 +59,8 @@ async function loadScene(name){
  catch(e){sceneStatus.textContent="Falha ao carregar "+name+". Confira a conexão.";console.error(e)}
  finally{sceneLoading=false;updateSceneButtons()}
 }
-sceneButtons.Louvor.addEventListener("click",()=>loadScene(SNAPSHOTS.louvor));
-sceneButtons.Mensagem.addEventListener("click",()=>loadScene(SNAPSHOTS.mensagem));
+sceneButtons["LOUVOR"].addEventListener("click",()=>loadScene(SNAPSHOTS.louvor));
+sceneButtons["MENSAGEM"].addEventListener("click",()=>loadScene(SNAPSHOTS.mensagem));
 conn.shows.shows$.subscribe(shows=>{
  console.log("[Ui16] Shows/Snapshots recebidos:",shows);
  const show=shows?.[SHOW_NAME];
