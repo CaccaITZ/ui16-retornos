@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ui16 — Retornos</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#111;color:#eee;font-family:Arial,sans-serif}
+.wrap{width:min(980px,96vw);margin:auto;padding:22px}h1{text-align:center;margin:0 0 5px;font-size:30px}
+#status{text-align:center;color:#aaa;margin-bottom:20px}.master{background:#1d1d1d;border-radius:14px;padding:18px;margin-bottom:18px}
+.master h2{text-align:center;margin:0 0 4px;font-size:21px}.master .value{text-align:center;font-size:24px;margin:7px}
+.master input{width:100%;height:42px}.master small{display:block;text-align:center;color:#999;margin-top:5px}
+.individuals{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}.card{background:#1d1d1d;border-radius:14px;padding:18px;text-align:center}
+.card h2{margin:0;font-size:21px}.value{font-size:23px;margin:8px}.card input{width:100%;height:180px;writing-mode:vertical-lr;direction:rtl}
+button{margin-top:15px;padding:12px 18px;border:0;border-radius:8px;background:#333;color:#fff;cursor:pointer;font-weight:700}
+button:disabled{opacity:.45;cursor:not-allowed}.sceneButtons{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:12px}
+.sceneButtons button{min-height:70px;font-size:19px;background:#28523a}.sceneButtons button:last-child{background:#354b70}
+.sceneStatus{text-align:center;color:#aaa;font-size:13px;line-height:1.45;margin-top:12px}
+@media(max-width:650px){.individuals{grid-template-columns:1fr}.card input{width:100%;height:55px;writing-mode:horizontal-tb;direction:ltr}}
+</style>
+</head>
+<body><div class="wrap">
+<h1>RETORNOS — Ui16</h1><div id="status">Conectando à Ui16...</div>
+<div class="master"><h2>CENAS DA MESA</h2><div class="sceneButtons">
+<button id="sceneLouvor" disabled>LOUVOR</button><button id="sceneMensagem" disabled>MENSAGEM</button>
+</div><div id="sceneStatus" class="sceneStatus">Aguardando confirmação das cenas na mesa...</div></div>
+<div class="master"><h2>RETORNOS — CONTROLE GERAL</h2><div id="masterValue" class="value">0.0 dB</div>
+<input id="master" type="range" min="-100" max="10" step="0.1" value="0">
+<small>Este controle sobe/baixa FRENTE, BATERIA e TECLADO juntos. 0 dB = sem alteração.</small>
+<button id="reset">VOLTAR AO EQUILÍBRIO</button></div>
+<div class="individuals">
+<div class="card"><h2>FRENTE</h2><div id="v1" class="value">--</div><input id="f1" type="range" min="-100" max="10" step="0.1"></div>
+<div class="card"><h2>BATERIA</h2><div id="v2" class="value">--</div><input id="f2" type="range" min="-100" max="10" step="0.1"></div>
+<div class="card"><h2>TECLADO</h2><div id="v3" class="value">--</div><input id="f3" type="range" min="-100" max="10" step="0.1"></div>
+</div></div>
+<script type="module">
+import { SoundcraftUI } from "https://cdn.skypack.dev/soundcraft-ui-connection@7.0.3";
+const IP="192.168.10.101",SHOW_NAME="CENA GERAL";
+const SNAPSHOTS={louvor:"Louvor",mensagem:"Mensagem"};
+const conn=new SoundcraftUI(IP),aux=[conn.master.aux(1),conn.master.aux(2),conn.master.aux(3)];
+const vals=[1,2,3].map(i=>document.getElementById("v"+i));
+const sliders=[1,2,3].map(i=>document.getElementById("f"+i));
+const status=document.getElementById("status"),master=document.getElementById("master");
+const masterValue=document.getElementById("masterValue"),sceneStatus=document.getElementById("sceneStatus");
+const sceneButtons={Louvor:document.getElementById("sceneLouvor"),Mensagem:document.getElementById("sceneMensagem")};
+let availableSnapshots=[],currentSnapshot=null,current=[null,null,null],base=[null,null,null],initialBase=[null,null,null];
+let masterOffset=0,ready=false,internal=false,sceneLoading=false;
+function dbText(v){if(v===null||Number.isNaN(v))return "--";if(!Number.isFinite(v)||v<=-79)return "-∞ dB";return Number(v).toFixed(1)+" dB"}
+function clamp(v){return Math.max(-100,Math.min(10,v))}
+function updateSceneButtons(){
+ const found=availableSnapshots.length>0;
+ for(const [name,button] of Object.entries(sceneButtons))button.disabled=!found||!availableSnapshots.includes(name)||sceneLoading;
+ if(!found)sceneStatus.textContent="Show CENA GERAL não foi encontrado na mesa.";
+ else{const missing=Object.values(SNAPSHOTS).filter(n=>!availableSnapshots.includes(n));sceneStatus.textContent=missing.length?"Show encontrado, mas falta o Snapshot: "+missing.join(", "):"Show CENA GERAL confirmado. Cena ativa: "+(currentSnapshot||"não identificada")+".")}
+}
+async function loadScene(name){
+ if(sceneLoading||!availableSnapshots.includes(name))return;
+ sceneLoading=true;updateSceneButtons();sceneStatus.textContent="Carregando cena "+name+"...";
+ try{await conn.shows.loadSnapshot(SHOW_NAME,name);sceneStatus.textContent="Comando enviado: "+name+". Aguardando confirmação da mesa..."}
+ catch(e){sceneStatus.textContent="Falha ao carregar "+name+". Confira a conexão.";console.error(e)}
+ finally{sceneLoading=false;updateSceneButtons()}
+}
+sceneButtons.Louvor.addEventListener("click",()=>loadScene(SNAPSHOTS.louvor));
+sceneButtons.Mensagem.addEventListener("click",()=>loadScene(SNAPSHOTS.mensagem));
+conn.shows.shows$.subscribe(shows=>{availableSnapshots=shows?.[SHOW_NAME]?.snapshots||[];updateSceneButtons()});
+conn.shows.currentSnapshot$.subscribe(s=>{currentSnapshot=s||null;if(currentSnapshot)sceneStatus.textContent="Cena ativa na mesa: "+currentSnapshot});
+aux.forEach((a,i)=>a.faderLevelDB$.subscribe(v=>{
+ current[i]=Number(v);vals[i].textContent=dbText(current[i]);
+ if(!internal&&!ready&&current.every(v=>v!==null&&!Number.isNaN(v))){base=[...current];initialBase=[...current];sliders.forEach((s,j)=>s.value=Number.isFinite(base[j])?base[j]:-100);ready=true;status.textContent="CONECTADO — FRENTE, BATERIA e TECLADO";status.style.color="#7f7"}
+ if(!internal&&ready){base[i]=current[i];sliders[i].value=Number.isFinite(current[i])?current[i]:-100}
+}));
+conn.status$.subscribe(s=>{if(s.type==="OPEN"){status.textContent=ready?"CONECTADO — Ui16 "+IP:"CONECTADO — lendo AUX...";status.style.color="#7f7"}else if(s.type==="ERROR"){status.textContent="ERRO DE CONEXÃO";status.style.color="#f77"}});
+conn.connect();
+function applyMaster(){if(!ready)return;internal=true;aux.forEach((a,i)=>{let target=base[i]===-Infinity?-Infinity:(Number.isFinite(base[i])?base[i]+masterOffset:masterOffset);target=clamp(target);a.setFaderLevelDB(target<=-79?-Infinity:target)});setTimeout(()=>internal=false,60)}
+master.addEventListener("input",()=>{masterOffset=Number(master.value);masterValue.textContent=(masterOffset>=0?"+":"")+masterOffset.toFixed(1)+" dB";applyMaster()});
+sliders.forEach((s,i)=>s.addEventListener("input",()=>{if(!ready)return;const target=Number(s.value);base[i]=target-masterOffset;internal=true;aux[i].setFaderLevelDB(target<=-79?-Infinity:target);setTimeout(()=>internal=false,60);vals[i].textContent=dbText(target)}));
+document.getElementById("reset").addEventListener("click",()=>{if(!ready)return;masterOffset=0;master.value=0;masterValue.textContent="0.0 dB";base=[...initialBase];sliders.forEach((s,i)=>s.value=Number.isFinite(base[i])?base[i]:-100);applyMaster();vals.forEach((el,i)=>el.textContent=dbText(base[i]))});
+</script></body></html>
