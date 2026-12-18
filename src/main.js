@@ -547,6 +547,10 @@ function applyTriggerInfo(info){
  const time=Number(info.time_ms);
  const marked=name.startsWith(TRIGGER_MARK);
  const remaining=(duration>0&&Number.isFinite(time)&&time>=0)?duration-time:Infinity;
+ // Diagnóstico temporário: confirma os campos e a contagem de tempo recebidos do Holyrics.
+ if(playing&&marked){
+  console.log("[Holyrics][diagnóstico]",{name,playing,duration_ms:info.duration_ms,time_ms:info.time_ms,remaining_ms:remaining,info});
+ }
  if(!playing){
   if(triggerMuted){triggerRelease();setTriggerStatus("O Holyrics parou o vídeo — o PA voltou.");}
   else setTriggerStatus("Ligado. Esperando um vídeo com # na frente do nome...");
