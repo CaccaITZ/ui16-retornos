@@ -6,6 +6,7 @@
   "scripts": {
     "build": "vite build",
     "test": "node test/scenes.test.mjs",
+    "bridge": "node bridge.mjs",
     "cap:add": "cap add android",
     "cap:sync": "cap sync android"
   },
