@@ -83,11 +83,14 @@ async function proxyToHolyrics(res, url) {
     destination.searchParams.set(key, value);
   }
 
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 3000);
   try {
     const upstream = await fetch(destination, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: "{}",
+      signal: controller.signal,
     });
     const text = await upstream.text();
     res.writeHead(upstream.status, {
@@ -100,6 +103,8 @@ async function proxyToHolyrics(res, url) {
       status: "error",
       error: "não consegui falar com o Holyrics em " + target + " (" + (err?.message || err) + ")",
     });
+  } finally {
+    clearTimeout(timeout);
   }
 }
 
