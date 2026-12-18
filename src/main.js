@@ -558,11 +558,11 @@ function applyTriggerInfo(info){
   if(remaining<=TRIGGER_END_MS){
    if(triggerMuted)triggerRelease();
    triggerReleasedForVideo=true;
-   setTriggerStatus("Vídeo \\""+name+"\\" nos últimos 5 segundos — PA e retornos liberados.");
+   setTriggerStatus("Vídeo \""+name+"\" nos últimos 5 segundos — PA e retornos liberados.");
    return;
   }
   if(!triggerReleasedForVideo&&!triggerMuted){
-   if(triggerEngage())setTriggerStatus("Vídeo \\""+name+"\\" — PA e retornos MUTADOS.");
+   if(triggerEngage())setTriggerStatus("Vídeo \""+name+"\" — PA e retornos MUTADOS.");
   }
   return;
  }
@@ -578,12 +578,12 @@ function applyTriggerInfo(info){
   triggerStopConfirmations=0;
   triggerReleasedForVideo=false;
   setTriggerStatus(!playing
-   ?"O Holyrics confirmou o fim do vídeo \\""+endedName+"\\" — o PA voltou."
+   ?"O Holyrics confirmou o fim do vídeo \""+endedName+"\" — o PA voltou."
    :"Vídeo sem # — o mute do vídeo anterior foi devolvido.");
   return;
  }
  if(!playing)setTriggerStatus("Ligado. Esperando um vídeo com # na frente do nome...");
- else setTriggerStatus("Vídeo \\""+name+"\\" (sem #) — o mute fica como está.");
+ else setTriggerStatus("Vídeo \""+name+"\" (sem #) — o mute fica como está.");
 }
 async function triggerPoll(){
  if(!triggerEnabled||triggerBusy)return;
