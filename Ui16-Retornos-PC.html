@@ -93,6 +93,7 @@ const TRIGGER_DEFAULT_URL="http://127.0.0.1:4455"; // API Server do Holyrics nes
 const TRIGGER_BRIDGE="http://127.0.0.1:3000";      // ponte local (bridge.mjs)
 let triggerEnabled=false,triggerTimer=null,triggerBusy=false;
 let triggerMuted=false,triggerMutedKeys=[],triggerGroupOn=false;
+let triggerVideoName="",triggerStopConfirmations=0,triggerReleasedForVideo=false;
 let triggerEndpoint="",triggerFailures=0;
 const conn=new SoundcraftUI(IP),aux=[conn.master.aux(1),conn.master.aux(2),conn.master.aux(3)];
 const vals=[1,2,3].map(i=>document.getElementById("v"+i));
@@ -499,32 +500,36 @@ function triggerRelease(){
  console.log("[Ui16] Gatilho de vídeo: mute devolvido.");
 }
 function applyTriggerInfo(info){
- const name=String(info.name||"").trim();
- const playing=Boolean(info.playing);
- const duration=Number(info.duration_ms)||0;
- const time=Number(info.time_ms);
+ const name=String(info.name||"").trim(),playing=Boolean(info.playing);
+ const duration=Number(info.duration_ms)||0,time=Number(info.time_ms);
  const marked=name.startsWith(TRIGGER_MARK);
  const remaining=(duration>0&&Number.isFinite(time)&&time>=0)?duration-time:Infinity;
- if(!playing){
-  if(triggerMuted){triggerRelease();setTriggerStatus("O Holyrics parou o vídeo — o PA voltou.")}
-  else setTriggerStatus("Ligado. Esperando um vídeo com # na frente do nome...");
-  return;
- }
- if(!marked){
-  if(triggerMuted){triggerRelease();setTriggerStatus("Vídeo sem # — o app não mexe no mute.")}
-  else setTriggerStatus("Ligado. Tocando \""+name+"\" (sem #) — o mute fica como está.");
-  return;
- }
- if(remaining<=TRIGGER_END_MS){
-  if(triggerMuted){
-   triggerRelease();
-   setTriggerStatus("Faltam "+Math.max(0,Math.ceil(remaining/1000))+" s do vídeo — o PA voltou 5 s antes do fim.");
-  }else{
-   setTriggerStatus("Vídeo \""+name+"\" está nos últimos 5 segundos — o mute fica como está.");
+ if(playing&&marked){
+  if(triggerVideoName!==name){triggerVideoName=name;triggerReleasedForVideo=false}
+  triggerStopConfirmations=0;
+  if(remaining<=TRIGGER_END_MS){
+   if(triggerMuted)triggerRelease();
+   triggerReleasedForVideo=true;
+   setTriggerStatus("Vídeo \\""+name+"\\" nos últimos 5 segundos — PA e retornos liberados.");
+   return;
   }
+  if(!triggerReleasedForVideo&&!triggerMuted&&triggerEngage())
+   setTriggerStatus("Vídeo \\""+name+"\\" — PA e retornos MUTADOS.");
   return;
  }
- if(!triggerMuted){if(triggerEngage())setTriggerStatus("Vídeo \""+name+"\" — PA e retornos MUTADOS.")}
+ if(triggerVideoName){
+  triggerStopConfirmations++;
+  if(triggerStopConfirmations<2){setTriggerStatus("Aguardando confirmação do término do vídeo...");return}
+  const endedName=triggerVideoName;
+  if(triggerMuted)triggerRelease();
+  triggerVideoName="";triggerStopConfirmations=0;triggerReleasedForVideo=false;
+  setTriggerStatus(!playing
+   ?"O Holyrics confirmou o fim do vídeo \\""+endedName+"\\" — o PA voltou."
+   :"Vídeo sem # — o mute do vídeo anterior foi devolvido.");
+  return;
+ }
+ if(!playing)setTriggerStatus("Ligado. Esperando um vídeo com # na frente do nome...");
+ else setTriggerStatus("Vídeo \\""+name+"\\" (sem #) — o mute fica como está.");
 }
 async function triggerPoll(){
  if(!triggerEnabled||triggerBusy)return;
