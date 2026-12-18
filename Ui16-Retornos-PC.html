@@ -479,6 +479,10 @@ function triggerConfig(){
   url=String(localStorage.getItem("ui16.holyricsUrl")||"").trim();
   token=String(localStorage.getItem("ui16.holyricsToken")||"").trim();
  }catch(e){}
+ // O que está digitado no campo tem prioridade: o operator pode colar o
+ // endereço e o token e apertar o botão sem antes sair do campo.
+ if(holyricsUrlInput&&holyricsUrlInput.value)url=String(holyricsUrlInput.value).trim();
+ if(holyricsTokenInput&&holyricsTokenInput.value)token=String(holyricsTokenInput.value).trim();
  return {url,token};
 }
 function normalizeBaseUrl(value){
@@ -564,6 +568,8 @@ function applyTriggerInfo(info){
   if(triggerMuted){
    triggerRelease();
    setTriggerStatus("Faltam "+Math.max(0,Math.ceil(remaining/1000))+" s do vídeo — o PA voltou 5 s antes do fim.");
+  }else{
+   setTriggerStatus("Vídeo \""+name+"\" está nos últimos 5 segundos — o mute fica como está.");
   }
   return;
  }

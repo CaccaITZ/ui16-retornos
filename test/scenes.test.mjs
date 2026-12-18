@@ -1119,6 +1119,36 @@ async function triggerScenarios(name, source) {
     has(t.text("triggerStatus"), "Não consegui falar com o Holyrics", "[gatilho] avisa que não conseguiu falar com o Holyrics");
     ok(mutedCount(t) === 0, "[gatilho] sem resposta do Holyrics o PA fica como está");
   }
+
+  // 12. O que foi digitado no campo vale, mesmo sem sair dele (sem "change").
+  {
+    const t = boot(source, { storage: {} });
+    for (const ch of t.conn.auxChannels.values()) ch.mute$.next(false);
+    t.conn.muteGroups.get(1).state$.next(false);
+    t.els.get("holyricsUrl").value = "127.0.0.1:8088";
+    t.els.get("holyricsToken").value = "abc123";
+    t.fetch.setResponder(() => media({ name: "louvor.mp4", playing: false }));
+    t.click("triggerToggle");
+    await flush();
+    ok(t.fetch.calls.length >= 1, "[gatilho] usa o que foi digitado no campo", String(t.fetch.calls.length));
+    ok(
+      t.fetch.calls[0].url.includes("token=abc123"),
+      "[gatilho] o token digitado vai na consulta",
+      t.fetch.calls[0].url
+    );
+  }
+
+  // 13. Vídeo já nos últimos 5 segundos: o painel explica, sem mexer no mute.
+  {
+    const t = ready();
+    t.fetch.setResponder(() =>
+      media({ name: "*louvor.mp4", playing: true, duration_ms: 120000, time_ms: 118000 })
+    );
+    t.click("triggerToggle");
+    await flush();
+    has(t.text("triggerStatus"), "últimos 5 segundos", "[gatilho] explica o vídeo nos últimos 5 segundos");
+    ok(mutedCount(t) === 0, "[gatilho] vídeo nos últimos 5 s não muta nada", String(mutedCount(t)));
+  }
 }
 
 await triggerScenarios("src/main.js", sourceFromMainJs());
