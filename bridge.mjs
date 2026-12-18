@@ -19,9 +19,9 @@
  *   3. Abra no navegador: http://localhost:3000
  *   4. No painel, preencha "Token" e ligue o gatilho.
  *
- * Se o painel for aberto pelo arquivo direto (file://), a ponte não entra em
- * cena: o app tenta falar direto com o Holyrics e, se o navegador bloquear,
- * mostra o erro na tela.
+ * Se o painel for aberto pelo arquivo direto (file://), o app ainda consegue
+ * falar com o Holyrics: ele chama a ponte pelo endereço fixo
+ * http://127.0.0.1:3000 (a ponte libera o acesso de fora com CORS).
  *
  * OPÇÕES
  *   --port NNN        porta da ponte (padrão 3000)
@@ -127,6 +127,17 @@ async function serveFile(res, pathname) {
 }
 
 const server = createServer(async (req, res) => {
+  // CORS: o painel pode ser aberto com dois cliques (file://) e ainda assim
+  // falar com a ponte pelo endereço fixo http://127.0.0.1:3000.
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+  res.setHeader("Access-Control-Max-Age", "600");
+  if (req.method === "OPTIONS") {
+    res.writeHead(204);
+    res.end();
+    return;
+  }
   let url;
   try {
     url = new URL(req.url || "/", "http://localhost:" + port);

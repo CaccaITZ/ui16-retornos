@@ -68,6 +68,7 @@ const TRIGGER_POLL_MS=1000;  // de quanto em quanto tempo perguntar ao Holyrics
 const TRIGGER_END_MS=5000;   // devolve o PA 5 s antes do fim do vídeo
 const TRIGGER_MARK="#";      // marcação exigida na frente do nome do vídeo
 const TRIGGER_DEFAULT_URL="http://127.0.0.1:4455"; // API Server do Holyrics neste PC
+const TRIGGER_BRIDGE="http://127.0.0.1:3000";      // ponte local (bridge.mjs)
 let triggerEnabled=false;
 let triggerTimer=null;
 let triggerBusy=false;
@@ -324,15 +325,14 @@ async function saveCurrentScene(){
 saveButton.addEventListener("click",()=>saveCurrentScene());
 
 // ===================== MUTE GERAL — PA + AUXILIARES =====================
-// Restaurado do teste validado na Ui16 física (commit 5a79058) e adaptado:
-//  - confirmação em dois toques (mutar o PA inteiro é decisão do operador)
-//  - o botão reflete o estado real lido da mesa
+// Restaurado do teste validado na Ui16 física (commit 5a79058):
+//  - UM TOQUE muta (ou desmuta) o conjunto inteiro, igual ao app antigo
+//  - o botão reflete o estado real lido da mesa, nunca o que o app acha que mandou
 const MUTE_CHANNELS=[1,2,5,6,7,8,9,10,11,12];
 const auxInputMutes=[];
 const auxMuteStates=new Map();
 let muteGroupState=null;
 let muteActionPending=false;
-let muteArmed=false,muteArmTimer=null;
 const muteGroup1=conn.muteGroup(1);
 const combinedMuteButton=document.getElementById("combinedMuteButton");
 const combinedMuteStatus=document.getElementById("combinedMuteStatus");
@@ -358,11 +358,6 @@ function syncCombinedMuteButton(){
  const total=activeTargetCount();
  const groupOn=Boolean(muteGroupState);
  const complete=groupOn&&total>0&&count===total;
- if(muteArmed){
-  combinedMuteButton.textContent=complete?"CONFIRMAR DESATIVAÇÃO — PA + AUX":"CONFIRMAR MUTE — PA + AUX";
-  combinedMuteButton.style.background=complete?"#a22":"#a66";
-  return;
- }
  combinedMuteButton.disabled=muteActionPending;
  if(complete){
   combinedMuteButton.textContent="DESATIVAR MUTE — PA + AUX";
@@ -402,20 +397,13 @@ muteGroup1.state$.subscribe(state=>{
 syncCombinedMuteButton();
 combinedMuteButton.addEventListener("click",()=>{
  if(!allMuteStatesReady()||muteActionPending)return;
- const shouldClear=Boolean(muteGroupState)&&allActiveTargetsMuted();
- if(!muteArmed){
-  // Primeiro toque só arma: mutar o PA inteiro é decisão do operador.
-  muteArmed=true;
-  clearTimeout(muteArmTimer);
-  muteArmTimer=setTimeout(()=>{muteArmed=false;syncCombinedMuteButton();},6000);
-  syncCombinedMuteButton();
-  combinedMuteStatus.textContent=(shouldClear
-   ?"Vai DESATIVAR o Mute Group 01 do PA e desmutar os canais selecionados dos AUX."
-   :"Vai MUTAR o Mute Group 01 do PA e os canais selecionados dos AUX.")+" Toque de novo para confirmar.";
+ if(!connected){
+  combinedMuteStatus.textContent="Sem conexão com a mesa — o mute só funciona com a Ui16 ligada na rede.";
   return;
  }
- clearTimeout(muteArmTimer);
- muteArmed=false;
+ // Um toque: se o conjunto inteiro está mutado, desmuta; se está solto (ou
+ // parcial), completa o mute. É o comportamento do app antigo, que funciona.
+ const shouldClear=Boolean(muteGroupState)&&allActiveTargetsMuted();
  muteActionPending=true;
  combinedMuteButton.disabled=true;
  try{
@@ -424,21 +412,22 @@ combinedMuteButton.addEventListener("click",()=>{
     if(auxMuteStates.get(key)===true) channel.unmute();
    }
    if(muteGroupState) muteGroup1.unmute();
-   combinedMuteStatus.textContent="Enviando desativação do Grupo 01 e dos mutes AUX selecionados...";
+   combinedMuteStatus.textContent="Desligando o Mute Group 01 do PA e desmuteando os canais selecionados dos AUX...";
   }else{
    for(const {key,channel} of activeTargets()){
     if(auxMuteStates.get(key)!==true) channel.mute();
    }
    if(!muteGroupState) muteGroup1.mute();
-   combinedMuteStatus.textContent="Completando o mute do Grupo 01 e dos AUX selecionados...";
+   combinedMuteStatus.textContent="Ligando o Mute Group 01 do PA e mutando os canais selecionados dos AUX...";
   }
  }catch(err){
   combinedMuteStatus.textContent="Falha ao enviar os comandos. Confira a conexão com a Ui16.";
+  console.error("[Ui16] Falha ao enviar o mute:",err);
  }finally{
   setTimeout(()=>{
    muteActionPending=false;
    syncCombinedMuteButton();
-  },1000);
+  },800);
  }
 });
 // ===================== GATILHO DE VÍDEO (HOLYRICS) =====================
@@ -474,16 +463,22 @@ function normalizeBaseUrl(value){
 }
 function setTriggerStatus(text){if(triggerStatus)triggerStatus.textContent=text;}
 // Endereços possíveis, na ordem de preferência:
-//   1. a ponte local (bridge.mjs): mesma origem, o navegador não bloqueia;
-//   2. direto no endereço informado (funciona se o Holyrics liberar o acesso).
+//   1. a ponte local (bridge.mjs) na mesma origem, quando o painel foi aberto por ela;
+//   2. a ponte local pelo endereço fixo (funciona mesmo com o HTML aberto do disco);
+//   3. direto no endereço informado (funciona se o Holyrics liberar o acesso).
 function triggerCandidates(action){
  const {url,token}=triggerConfig();
  const query=token?("?token="+encodeURIComponent(token)):"";
+ const target=encodeURIComponent(url||"");
+ // O "?" precisa vir sempre: sem token a consulta seria "...Info&target=..."
+ // e a ponte leria o nome da ação errado.
+ const tail=query+(query?"&":"?")+"target="+target;
  const list=[];
  const onWeb=typeof location!=="undefined"&&location&&/^https?:$/.test(location.protocol||"");
  if(onWeb){
-  list.push({id:"ponte",url:"/api/"+action+query+"&target="+encodeURIComponent(url||"")});
+  list.push({id:"ponte",url:"/api/"+action+tail});
  }
+ list.push({id:"ponte-fixa",url:TRIGGER_BRIDGE+"/api/"+action+tail});
  const direct=normalizeBaseUrl(url);
  if(direct)list.push({id:"direto",url:direct+"/api/"+action+query});
  return list;
@@ -514,7 +509,13 @@ async function holyricsCall(action){
 // Aplica o mute do conjunto (grupo do PA + canais dos AUX), guardando o que
 // o próprio gatilho mudou para devolver exatamente o que era dele.
 function triggerEngage(){
- if(triggerMuted)return;
+ if(triggerMuted)return true;
+ // Sem mesa não dá para mandar o mute: melhor avisar do que fingir que mutou.
+ if(!connected){
+  setTriggerStatus("A mesa está desconectada — não consegui mutar. Reconectando...");
+  console.warn("[Ui16] Gatilho: mesa desconectada, mute não enviado.");
+  return false;
+ }
  const changed=[];
  for(const {key,channel} of activeTargets()){
   if(auxMuteStates.get(key)!==true){channel.mute();changed.push(key);}
@@ -525,6 +526,7 @@ function triggerEngage(){
  triggerMutedKeys=changed;
  triggerGroupOn=group;
  console.log("[Ui16] Gatilho de vídeo: mute aplicado.");
+ return true;
 }
 function triggerRelease(){
  if(!triggerMuted)return;
@@ -565,8 +567,7 @@ function applyTriggerInfo(info){
   return;
  }
  if(!triggerMuted){
-  triggerEngage();
-  setTriggerStatus("Vídeo \""+name+"\" — PA e retornos MUTADOS.");
+  if(triggerEngage())setTriggerStatus("Vídeo \""+name+"\" — PA e retornos MUTADOS.");
  }
 }
 async function triggerPoll(){
@@ -581,7 +582,8 @@ async function triggerPoll(){
   const message=(err&&err.message)||String(err);
   if(triggerFailures===1){
    setTriggerStatus("Não consegui falar com o Holyrics: "+message+" — tentando de novo a cada segundo."
-    +(triggerConfig().token?"":" Sem token: crie um em Holyrics > Arquivo > Configurações > API Server > gerenciar permissões (permissão GetMediaPlayerInfo)."));
+    +(triggerConfig().token?"":" Sem token: crie um em Holyrics > Arquivo > Configurações > API Server > gerenciar permissões (permissão GetMediaPlayerInfo).")
+    +" Se o painel foi aberto com dois cliques (direto do disco), rode a ponte (node bridge.mjs) e abra http://localhost:3000.");
   }
   // Se a resposta sumiu no meio do vídeo, devolve o PA: melhor o PA aberto
   // do que deixar a igreja inteira no silêncio.
@@ -714,6 +716,9 @@ conn.status$.subscribe(s=>{
     console.warn("[Ui16] Nenhum Show recebido da mesa em "+SHOW_LIST_TIMEOUT+"ms.");
    }
   },SHOW_LIST_TIMEOUT);
+  // Pede a lista de Shows de novo: a mesa às vezes responde só depois do
+  // primeiro contato, e sem essa lista o app não sabe os nomes das cenas.
+  setTimeout(()=>{try{conn.shows.refreshShows();console.log("[Ui16] Solicitada atualização da lista de Shows/Snapshots")}catch(e){console.error("[Ui16] Erro ao atualizar Shows:",e)}},700);
  }else if(s.type==="ERROR"||s.type==="CLOSE"||s.type==="CLOSING"){
   connected=false;
   // Sem mesa não dá para manter o mute do gatilho: devolve tudo.

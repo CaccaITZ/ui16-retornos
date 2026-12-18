@@ -35,14 +35,15 @@ Botão que muta (e desmuta) o conjunto inteiro de uma vez:
 - o **Mute Group 01 do PA**;
 - os **canais 1, 2 e 5 a 12** dos **AUX 1, 2 e 3** (são 30 envios).
 
-Exige **dois toques**, porque mutar o PA inteiro é decisão do operador: o
-primeiro toque só arma e o segundo confirma. O botão sempre mostra o estado
-real lido da mesa (mutado, parcial ou solto) — nunca o que o app acha que
-mandou.
+**Um toque** muta o conjunto inteiro — é o mesmo comportamento do app antigo que
+funcionava. O botão sempre mostra o estado real lido da mesa (mutado, parcial ou
+solto) — nunca o que o app acha que mandou.
 
 O botão desliga sozinho quando o conjunto está todo mutado (DESATIVAR),
 completa o conjunto quando está pela metade (COMPLETAR) e muta tudo quando
 está solto (MUTAR).
+
+Sem conexão com a mesa, o botão não manda nada e avisa que está desconectado.
 
 > O Mute Group 01 é definido na própria Ui16. Como o canal do PC (que manda
 > o som do vídeo) **não** está no grupo, mutar o grupo não corta o vídeo.
@@ -92,6 +93,12 @@ repassa as chamadas ao Holyrics **na mesma origem** — o navegador não
 bloqueia nada. Nenhuma biblioteca extra é necessária (só Node 18 ou mais
 novo), e a ponte pode rodar em outra máquina da rede: aponte o painel para o
 IP do PC do Holyrics.
+
+**Dá para abrir o HTML com dois cliques (direto do disco)?** Dá — desde que a
+ponte esteja rodando. Nesse caso o painel chama a ponte pelo endereço fixo
+`http://127.0.0.1:3000` (a ponte libera o acesso de fora com CORS). Sem a ponte
+rodando, o gatilho não consegue falar com o Holyrics e o painel avisa isso na
+tela.
 
 ## Compilação do APK (opcional)
 
