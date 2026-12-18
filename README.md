@@ -44,16 +44,8 @@ O botão desliga sozinho quando o conjunto está todo mutado (DESATIVAR),
 completa o conjunto quando está pela metade (COMPLETAR) e muta tudo quando
 está solto (MUTAR).
 
-### Canal do módulo Holyrics
-
-O canal do PC controlado pelo módulo `PC unMute Holyrics+` fica **fora** do
-mute: informe o número do canal no painel ("CANAL DO MÓDULO HOLYRICS") e o
-app nunca manda mutar nem desmutar aquele canal. O app também mostra se esse
-canal está aberto ou mutado, lendo o estado real da mesa.
-
-> **Atenção:** o Mute Group 01 é definido na própria Ui16. Se o canal do PC
-> estiver dentro do grupo, o vídeo fica mudo quando o grupo é ativado. O app
-> avisa sobre isso, mas a correção é tirar o canal do PC do grupo 01 na mesa.
+> O Mute Group 01 é definido na própria Ui16. Como o canal do PC (que manda
+> o som do vídeo) **não** está no grupo, mutar o grupo não corta o vídeo.
 
 ## Gatilho de vídeo (Holyrics)
 
@@ -61,40 +53,45 @@ Muta o conjunto sozinho, sem ninguém precisar tocar em nada:
 
 - **aciona** no começo da exibição de um vídeo;
 - **desaciona** 5 segundos antes do término;
-- **só vale para vídeos com `*` na frente do nome** (ex.: `*louvor.mp4`).
+- **só vale para vídeos com `#` na frente do nome** (ex.: `#louvor.mp4`).
 
 O app pergunta ao Holyrics (API Server) o que está tocando e aplica o mesmo
-MUTE GERAL do botão. O canal do módulo Holyrics continua fora do escopo.
+MUTE GERAL do botão. Ele guarda **o que ele mudou** para devolver só o que
+era dele, e desliga sozinho se a mesa cair, se o painel fechar ou se ele
+perder a comunicação com o Holyrics — o PA nunca fica preso no mudo.
 
-### Passo a passo
+### Passo a passo (roda no mesmo PC do Holyrics)
 
-1. No Holyrics: **Arquivo > Configurações > API Server**. Ligue o servidor,
-   anote a **porta** e abra **gerenciar permissões** para criar um token com a
-   permissão `GetMediaPlayerInfo`. Guarde o token.
-2. No PC, abra o painel pelo navegador.
-3. No painel, em **GATILHO DE VÍDEO (HOLYRICS)**:
-   - **Endereço do Holyrics**: `http://127.0.0.1:PORT` (ou `IP:PORT` do PC do
-     Holyrics, se o painel estiver em outra máquina);
-   - **Token**: o token criado no passo 1.
-4. Aperte **LIGAR GATILHO DE VÍDEO**. O painel avisa o que está acontecendo a
-   cada segundo.
+1. No Holyrics: **Arquivo > Configurações > API Server**. Ligue **Local** e
+   confira a porta (neste PC: **4455**).
+2. Ainda nessa tela, em **gerenciar permissões**, crie um token com a
+   permissão `GetMediaPlayerInfo`. Guarde o token (é o mesmo para tudo, o
+   painel só usa essa permissão).
+3. No PC, na pasta do app, rode:
 
-### Por que às vezes precisa da ponte (`bridge.mjs`)
+   ```
+   node bridge.mjs
+   ```
+
+   (a ponte já sabe a porta 4455; para outra porta use
+   `node bridge.mjs --holyrics http://127.0.0.1:PORTA`).
+
+4. Abra **http://localhost:3000** no navegador.
+5. No painel, em **GATILHO DE VÍDEO (HOLYRICS)**:
+   - **Endereço do Holyrics**: já vem `http://127.0.0.1:4455` — só mude se
+     o Holyrics estiver em outro PC;
+   - **Token**: cole o token do passo 2.
+6. Aperte **LIGAR GATILHO DE VÍDEO**. O painel avisa o que está acontecendo
+   a cada segundo.
+
+### Por que precisa da ponte (`bridge.mjs`)
 
 O navegador bloqueia a leitura de respostas vindas de outra origem (regra do
-CORS) e o API Server do Holyrics não libera isso. Se o painel mostrar
-"Não consegui falar com o Holyrics", abra o painel **pela ponte**:
-
-```
-node bridge.mjs --holyrics http://127.0.0.1:PORT
-```
-
-e acesse **http://localhost:3000**. A ponte serve o painel e repassa as
-chamadas ao Holyrics, tudo na mesma origem — o navegador não bloqueia nada.
-Nenhuma biblioteca extra é necessária (só Node 18 ou mais novo).
-
-A ponte pode rodar em qualquer máquina da rede: se ela não estiver no PC do
-Holyrics, aponte no painel para o IP do PC do Holyrics.
+CORS) e o API Server do Holyrics não libera isso. A ponte serve o painel e
+repassa as chamadas ao Holyrics **na mesma origem** — o navegador não
+bloqueia nada. Nenhuma biblioteca extra é necessária (só Node 18 ou mais
+novo), e a ponte pode rodar em outra máquina da rede: aponte o painel para o
+IP do PC do Holyrics.
 
 ## Compilação do APK (opcional)
 

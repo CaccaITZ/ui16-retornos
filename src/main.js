@@ -30,27 +30,18 @@ app.innerHTML = `<h1>RETORNOS — Ui16</h1>
 <div id="combinedMuteStatus" class="combinedMuteNote">Acompanha o Mute Group 01 do PA e os canais 1, 2 e 5-12 dos AUX 1, 2 e 3.</div>
 </div>
 
-<div class="master">
-<h2>CANAL DO MÓDULO HOLYRICS</h2>
-<div class="pcRow">
-<label for="pcChannel">Canal do PC (não mutar)</label>
-<input id="pcChannel" type="number" min="0" max="16" step="1" value="0">
-</div>
-<div id="pcStatus" class="combinedMuteNote">Informe o canal do PC controlado pelo módulo Holyrics para o app não interferir nele.</div>
-</div>
-
 <div class="master triggerPanel">
 <h2>GATILHO DE VÍDEO (HOLYRICS)</h2>
 <div class="triggerRow">
 <label for="holyricsUrl">Endereço do Holyrics</label>
-<input id="holyricsUrl" type="text" placeholder="http://127.0.0.1:8088">
+<input id="holyricsUrl" type="text" placeholder="http://127.0.0.1:8091">
 </div>
 <div class="triggerRow">
 <label for="holyricsToken">Token</label>
 <input id="holyricsToken" type="text" placeholder="token do API Server">
 </div>
 <button id="triggerToggle" class="combinedMuteButton">LIGAR GATILHO DE VÍDEO</button>
-<div id="triggerStatus" class="combinedMuteNote">Desligado. Ligando, o app muta o PA e os retornos no começo de um vídeo com * na frente do nome e devolve 5 segundos antes do fim.</div>
+<div id="triggerStatus" class="combinedMuteNote">Desligado. Ligando, o app muta o PA e os retornos no começo de um vídeo com # na frente do nome e devolve 5 segundos antes do fim.</div>
 </div>
 
 <div class="individuals">
@@ -75,7 +66,8 @@ const SAVE_CONFIRM_WINDOW=6000;
 // --- Gatilho de vídeo (Holyrics) ---
 const TRIGGER_POLL_MS=1000;  // de quanto em quanto tempo perguntar ao Holyrics
 const TRIGGER_END_MS=5000;   // devolve o PA 5 s antes do fim do vídeo
-const TRIGGER_MARK="*";      // marcação exigida na frente do nome do vídeo
+const TRIGGER_MARK="#";      // marcação exigida na frente do nome do vídeo
+const TRIGGER_DEFAULT_URL="http://127.0.0.1:4455"; // API Server do Holyrics neste PC
 let triggerEnabled=false;
 let triggerTimer=null;
 let triggerBusy=false;
@@ -333,42 +325,18 @@ saveButton.addEventListener("click",()=>saveCurrentScene());
 
 // ===================== MUTE GERAL — PA + AUXILIARES =====================
 // Restaurado do teste validado na Ui16 física (commit 5a79058) e adaptado:
-//  - o canal do módulo Holyrics fica FORA do escopo (o módulo é dono dele)
 //  - confirmação em dois toques (mutar o PA inteiro é decisão do operador)
 //  - o botão reflete o estado real lido da mesa
-//  - avisa quando o Mute Group 01 pode silenciar o canal do vídeo
 const MUTE_CHANNELS=[1,2,5,6,7,8,9,10,11,12];
 const auxInputMutes=[];
 const auxMuteStates=new Map();
 let muteGroupState=null;
 let muteActionPending=false;
 let muteArmed=false,muteArmTimer=null;
-let pcChannel=0;
-let pcChannelMuted=null;
 const muteGroup1=conn.muteGroup(1);
 const combinedMuteButton=document.getElementById("combinedMuteButton");
 const combinedMuteStatus=document.getElementById("combinedMuteStatus");
-const pcChannelInput=document.getElementById("pcChannel");
-const pcStatus=document.getElementById("pcStatus");
-
-function readPcChannel(){
- try{
-  const v=parseInt(localStorage.getItem("ui16.pcChannel")||"0",10);
-  return Number.isFinite(v)&&v>=0&&v<=16?v:0;
- }catch(e){return 0;}
-}
-pcChannel=readPcChannel();
-if(pcChannelInput)pcChannelInput.value=String(pcChannel);
-if(pcChannelInput)pcChannelInput.addEventListener("change",()=>{
- const v=parseInt(pcChannelInput.value,10);
- pcChannel=Number.isFinite(v)&&v>=0&&v<=16?v:0;
- try{localStorage.setItem("ui16.pcChannel",String(pcChannel));}catch(e){}
- console.log("[Ui16] Canal do módulo Holyrics:",pcChannel||"(nenhum)");
- updatePcStatus();
- syncCombinedMuteButton();
-});
-function isPcChannel(channelNo){return pcChannel>0&&channelNo===pcChannel;}
-function activeTargets(){return auxInputMutes.filter(t=>!isPcChannel(t.channelNo));}
+function activeTargets(){return auxInputMutes;}
 function auxMutedCount(){
  let n=0;
  for(const t of activeTargets())if(auxMuteStates.get(t.key)===true)n++;
@@ -380,21 +348,6 @@ function auxStatesReady(){
 }
 function allMuteStatesReady(){return auxStatesReady()&&muteGroupState!==null;}
 function allActiveTargetsMuted(){return auxStatesReady()&&auxMutedCount()===activeTargetCount();}
-function updatePcStatus(){
- if(!pcStatus)return;
- if(pcChannel<1){
-  pcStatus.textContent="Informe o canal do PC controlado pelo módulo Holyrics para o app não interferir nele.";
-  pcStatus.className="combinedMuteNote";
-  return;
- }
- if(pcChannelMuted===null){
-  pcStatus.textContent="Canal do PC ("+pcChannel+") — aguardando o estado da mesa...";
-  pcStatus.className="combinedMuteNote";
-  return;
- }
- pcStatus.textContent="Canal do PC ("+pcChannel+"): "+(pcChannelMuted?"MUTADO":"ABERTO")+(pcChannelMuted?"":" — o módulo Holyrics abriu o canal");
- pcStatus.className="combinedMuteNote"+(pcChannelMuted?"":" pcWarn");
-}
 function syncCombinedMuteButton(){
  if(!allMuteStatesReady()){
   combinedMuteButton.disabled=true;
@@ -405,7 +358,6 @@ function syncCombinedMuteButton(){
  const total=activeTargetCount();
  const groupOn=Boolean(muteGroupState);
  const complete=groupOn&&total>0&&count===total;
- const skipped=total!==auxInputMutes.length;
  if(muteArmed){
   combinedMuteButton.textContent=complete?"CONFIRMAR DESATIVAÇÃO — PA + AUX":"CONFIRMAR MUTE — PA + AUX";
   combinedMuteButton.style.background=complete?"#a22":"#a66";
@@ -423,10 +375,7 @@ function syncCombinedMuteButton(){
  }else{
   combinedMuteButton.textContent="MUTAR PA + AUXILIARES";
   combinedMuteButton.style.background="#333";
-  combinedMuteStatus.textContent="Conjunto desativado: Grupo 01 do PA inativo e "+count+"/"+total+" mutes AUX ativos. Toque para ativar todos."+(skipped?" (O canal "+pcChannel+" do módulo Holyrics fica de fora.)":"");
- }
- if(groupOn&&pcChannel>0&&pcChannelMuted===false){
-  combinedMuteStatus.textContent+=" ATENÇÃO: o canal do PC ("+pcChannel+") está ABERTO e o Mute Group 01 do PA está ativo. Se esse canal estiver no Mute Group 01, o vídeo vai ficar mudo.";
+  combinedMuteStatus.textContent="Conjunto desativado: Grupo 01 do PA inativo e "+count+"/"+total+" mutes AUX ativos. Toque para ativar todos.";
  }
  if(triggerMuted){
   combinedMuteStatus.textContent+=" (O gatilho de vídeo está controlando este mute.)";
@@ -492,32 +441,11 @@ combinedMuteButton.addEventListener("click",()=>{
   },1000);
  }
 });
-// O mute do canal do PA fica em "i.<canal-1>.mute" no estado da mesa.
-// É esse campo que o módulo Holyrics escreve ao abrir o canal do vídeo.
-try{
- const store=conn.store;
- if(store&&store.state$){
-  store.state$.subscribe(state=>{
-   if(pcChannel<1)return;
-   const raw=state["i."+(pcChannel-1)+".mute"];
-   if(raw===undefined)return; // a mesa ainda não informou esse canal
-   const muted=Boolean(raw);
-   if(muted!==pcChannelMuted){
-    pcChannelMuted=muted;
-    updatePcStatus();
-    syncCombinedMuteButton();
-   }
-  });
- }else{
-  console.warn("[Ui16] O estado do canal do PC não está disponível nesta biblioteca.");
- }
-}catch(e){console.warn("[Ui16] Não foi possível ler o estado do canal do PC:",e);}
-
 // ===================== GATILHO DE VÍDEO (HOLYRICS) =====================
 // Regras pedidas:
 //   - o mute é ACIONADO na hora em que o vídeo começa a ser exibido;
 //   - é DESACIONADO 5 segundos antes do término do vídeo;
-//   - só vale para vídeos com "*" na frente do nome.
+//   - só vale para vídeos com "#" na frente do nome.
 // O app pergunta ao Holyrics (API Server) o que está tocando e aplica o
 // MUTE GERAL sozinho. O canal do módulo Holyrics nunca é tocado.
 const holyricsUrlInput=document.getElementById("holyricsUrl");
@@ -535,6 +463,7 @@ function triggerConfig(){
  // endereço e o token e apertar o botão sem antes sair do campo.
  if(holyricsUrlInput&&holyricsUrlInput.value)url=String(holyricsUrlInput.value).trim();
  if(holyricsTokenInput&&holyricsTokenInput.value)token=String(holyricsTokenInput.value).trim();
+ if(!url)url=TRIGGER_DEFAULT_URL;
  return {url,token};
 }
 function normalizeBaseUrl(value){
@@ -549,7 +478,7 @@ function setTriggerStatus(text){if(triggerStatus)triggerStatus.textContent=text;
 //   2. direto no endereço informado (funciona se o Holyrics liberar o acesso).
 function triggerCandidates(action){
  const {url,token}=triggerConfig();
- const query="?token="+encodeURIComponent(token);
+ const query=token?("?token="+encodeURIComponent(token)):"";
  const list=[];
  const onWeb=typeof location!=="undefined"&&location&&/^https?:$/.test(location.protocol||"");
  if(onWeb){
@@ -618,12 +547,12 @@ function applyTriggerInfo(info){
  const remaining=(duration>0&&Number.isFinite(time)&&time>=0)?duration-time:Infinity;
  if(!playing){
   if(triggerMuted){triggerRelease();setTriggerStatus("O Holyrics parou o vídeo — o PA voltou.");}
-  else setTriggerStatus("Ligado. Esperando um vídeo com * na frente do nome...");
+  else setTriggerStatus("Ligado. Esperando um vídeo com # na frente do nome...");
   return;
  }
  if(!marked){
-  if(triggerMuted){triggerRelease();setTriggerStatus("Vídeo sem * — o app não mexe no mute.");}
-  else setTriggerStatus("Ligado. Tocando \""+name+"\" (sem *) — o mute fica como está.");
+  if(triggerMuted){triggerRelease();setTriggerStatus("Vídeo sem # — o app não mexe no mute.");}
+  else setTriggerStatus("Ligado. Tocando \""+name+"\" (sem #) — o mute fica como está.");
   return;
  }
  if(remaining<=TRIGGER_END_MS){
@@ -651,7 +580,8 @@ async function triggerPoll(){
   triggerFailures++;
   const message=(err&&err.message)||String(err);
   if(triggerFailures===1){
-   setTriggerStatus("Não consegui falar com o Holyrics: "+message+" — tentando de novo a cada segundo.");
+   setTriggerStatus("Não consegui falar com o Holyrics: "+message+" — tentando de novo a cada segundo."
+    +(triggerConfig().token?"":" Sem token: crie um em Holyrics > Arquivo > Configurações > API Server > gerenciar permissões (permissão GetMediaPlayerInfo)."));
   }
   // Se a resposta sumiu no meio do vídeo, devolve o PA: melhor o PA aberto
   // do que deixar a igreja inteira no silêncio.
@@ -675,15 +605,13 @@ function stopTrigger(){
 }
 triggerToggle.addEventListener("click",()=>{
  if(triggerEnabled){stopTrigger();return;}
- const {url,token}=triggerConfig();
+ const {url}=triggerConfig();
  if(!normalizeBaseUrl(url)){
-  setTriggerStatus("Informe o endereço do Holyrics (ex.: http://127.0.0.1:8088) no campo acima.");
+  setTriggerStatus("O endereço do Holyrics está vazio. Deixe "+TRIGGER_DEFAULT_URL+" se o Holyrics roda neste PC.");
   return;
  }
- if(!token){
-  setTriggerStatus("Informe o token do API Server (Holyrics > Arquivo > Configurações > API Server > gerenciar permissões).");
-  return;
- }
+ // O token é exigido pelo Holyrics, mas quem responde é o servidor: deixamos
+ // a consulta acontecer e mostramos o erro dele se faltar token ou permissão.
  triggerEnabled=true;
  triggerEndpoint="";
  triggerFailures=0;
@@ -716,7 +644,7 @@ if(holyricsTokenInput){
 if(typeof window!=="undefined"&&window&&window.addEventListener){
  window.addEventListener("beforeunload",()=>{if(triggerMuted)triggerRelease();});
 }
-setTriggerStatus("Desligado. Ligando, o app muta o PA e os retornos no começo de um vídeo com * na frente do nome e devolve 5 segundos antes do fim.");
+setTriggerStatus("Desligado. Ligando, o app muta o PA e os retornos no começo de um vídeo com # na frente do nome e devolve 5 segundos antes do fim.");
 
 conn.shows.shows$.subscribe(shows=>{
  console.log("[Ui16] Shows/Snapshots recebidos:",shows);

@@ -845,49 +845,25 @@ function muteScenarios(name, source) {
     );
   }
 
-  // 3. O canal do módulo Holyrics fica de fora (não brigamos com ele).
+  // 3. Todos os canais dos três AUX são mutados, sem exceção.
   {
-    const t = boot(source, { storage: { "ui16.pcChannel": "2" } });
+    const t = boot(source);
     muteReady(t);
     t.click("combinedMuteButton");
     t.click("combinedMuteButton");
-    const mutedKeys = mutedChannels(t).map(([k]) => k);
     ok(
-      !mutedKeys.includes("1-2") && !mutedKeys.includes("2-2") && !mutedKeys.includes("3-2"),
-      "[mute] o canal do PC (2) NÃO é mutado em nenhum AUX",
-      JSON.stringify(mutedKeys)
-    );
-    ok(
-      mutedChannels(t).length === 27,
-      "[mute] com o canal do PC de fora sobram 27 canais",
+      mutedChannels(t).length === 30,
+      "[mute] 2o toque muta os 30 canais dos AUX (3 buses x 10 canais)",
       String(mutedChannels(t).length)
     );
     ok(
-      !t.conn.auxChannels.get("1-2").calls.includes("mute"),
-      "[mute] o canal do PC continua intocado"
+      mutedChannels(t).every(([key]) => /^[123]-(1|2|5|6|7|8|9|10|11|12)$/.test(key)),
+      "[mute] só os canais 1, 2 e 5 a 12 são mutados",
+      JSON.stringify(mutedChannels(t).map(([key]) => key))
     );
   }
 
-  // 4. O estado do canal do PC vem da mesa (i.<canal-1>.mute).
-  {
-    const t = boot(source, { storage: { "ui16.pcChannel": "2" } });
-    t.conn.store.state$.next({ "i.1.mute": false });
-    has(t.text("pcStatus"), "ABERTO", "[mute] mostra o canal do PC aberto");
-    t.conn.store.state$.next({ "i.1.mute": true });
-    has(t.text("pcStatus"), "MUTADO", "[mute] mostra o canal do PC mutado");
-  }
-
-  // 5. Aviso quando o Mute Group 01 pode silenciar o vídeo.
-  {
-    const t = boot(source, { storage: { "ui16.pcChannel": "2" } });
-    muteReady(t);
-    t.conn.store.state$.next({ "i.1.mute": false });
-    t.conn.muteGroups.get(1).state$.next(true);
-    has(t.text("combinedMuteStatus"), "ATENÇÃO", "[mute] avisa que o grupo pode deixar o vídeo mudo");
-    has(t.text("combinedMuteStatus"), "vai ficar mudo", "[mute] explica o risco em palavras simples");
-  }
-
-  // 6. Estado completo: o botão passa a DESATIVAR e o grupo é desligado.
+  // 4. O botão desliga sozinho quando o conjunto está todo mutado.
   {
     const t = boot(source);
     muteReady(t);
@@ -979,17 +955,18 @@ async function triggerScenarios(name, source) {
     ok(t.fetch.calls.length === 0, "[gatilho] não consulta o Holyrics enquanto está desligado");
   }
 
-  // 2. Sem endereço ou sem token: o app explica o que falta e não liga.
+  // 2. Sem nada configurado: o app usa o endereço padrão deste PC.
   {
     const t = boot(source, { storage: {} });
+    t.fetch.setResponder(() => media({ name: "louvor.mp4", playing: false }));
     t.click("triggerToggle");
-    has(t.text("triggerStatus"), "Informe o endereço", "[gatilho] pede o endereço do Holyrics");
-    ok(t.fetch.calls.length === 0, "[gatilho] não consulta sem endereço");
-
-    const t2 = boot(source, { storage: { "ui16.holyricsUrl": "127.0.0.1:8088" } });
-    t2.click("triggerToggle");
-    has(t2.text("triggerStatus"), "token", "[gatilho] pede o token do API Server");
-    ok(t2.fetch.calls.length === 0, "[gatilho] não consulta sem token");
+    await flush();
+    ok(t.fetch.calls.length >= 1, "[gatilho] liga mesmo sem preencher nada");
+    ok(
+      t.fetch.calls[0].url === "http://127.0.0.1:4455/api/GetMediaPlayerInfo",
+      "[gatilho] sem endereço configurado usa o padrão do Holyrics neste PC",
+      t.fetch.calls[0].url
+    );
   }
 
   // 3. Ligado: o app pergunta ao Holyrics pelo endpoint certo.
@@ -1007,20 +984,20 @@ async function triggerScenarios(name, source) {
     has(t.text("triggerToggle"), "DESLIGAR", "[gatilho] o botão passa a desligar");
   }
 
-  // 4. Vídeo com * na frente do nome: muta o PA e os retornos.
+  // 4. Vídeo com # na frente do nome: muta o PA e os retornos.
   {
     const t = ready();
     t.fetch.setResponder(() =>
-      media({ name: "*louvor.mp4", playing: true, duration_ms: 120000, time_ms: 1000 })
+      media({ name: "#louvor.mp4", playing: true, duration_ms: 120000, time_ms: 1000 })
     );
     t.click("triggerToggle");
     await flush();
-    ok(groupCalls(t).includes("mute"), "[gatilho] vídeo com * liga o Mute Group 01", JSON.stringify(groupCalls(t)));
-    ok(mutedCount(t) === 30, "[gatilho] vídeo com * muta os 30 canais dos AUX", String(mutedCount(t)));
+    ok(groupCalls(t).includes("mute"), "[gatilho] vídeo com # liga o Mute Group 01", JSON.stringify(groupCalls(t)));
+    ok(mutedCount(t) === 30, "[gatilho] vídeo com # muta os 30 canais dos AUX", String(mutedCount(t)));
     has(t.text("triggerStatus"), "MUTADOS", "[gatilho] avisa que o mute foi aplicado");
   }
 
-  // 5. Vídeo SEM *: o app não mexe em nada.
+  // 5. Vídeo SEM #: o app não mexe em nada.
   {
     const t = ready();
     t.fetch.setResponder(() =>
@@ -1028,22 +1005,22 @@ async function triggerScenarios(name, source) {
     );
     t.click("triggerToggle");
     await flush();
-    ok(groupCalls(t).length === 0, "[gatilho] vídeo sem * não toca no Mute Group 01", JSON.stringify(groupCalls(t)));
-    ok(mutedCount(t) === 0, "[gatilho] vídeo sem * não muta os AUX");
+    ok(groupCalls(t).length === 0, "[gatilho] vídeo sem # não toca no Mute Group 01", JSON.stringify(groupCalls(t)));
+    ok(mutedCount(t) === 0, "[gatilho] vídeo sem # não muta os AUX");
   }
 
   // 6. Cinco segundos antes do fim: o PA e os retornos voltam.
   {
     const t = ready();
     t.fetch.setResponder(() =>
-      media({ name: "*louvor.mp4", playing: true, duration_ms: 120000, time_ms: 1000 })
+      media({ name: "#louvor.mp4", playing: true, duration_ms: 120000, time_ms: 1000 })
     );
     t.click("triggerToggle");
     await flush();
     ok(mutedCount(t) === 30, "[gatilho] (preparo) o mute entrou");
     // agora o vídeo está a 4 segundos do fim
     t.fetch.setResponder(() =>
-      media({ name: "*louvor.mp4", playing: true, duration_ms: 120000, time_ms: 116000 })
+      media({ name: "#louvor.mp4", playing: true, duration_ms: 120000, time_ms: 116000 })
     );
     t.timers.advance(1000);
     await flush();
@@ -1055,38 +1032,53 @@ async function triggerScenarios(name, source) {
   {
     const t = ready();
     t.fetch.setResponder(() =>
-      media({ name: "*louvor.mp4", playing: true, duration_ms: 120000, time_ms: 1000 })
+      media({ name: "#louvor.mp4", playing: true, duration_ms: 120000, time_ms: 1000 })
     );
     t.click("triggerToggle");
     await flush();
-    t.fetch.setResponder(() => media({ name: "*louvor.mp4", playing: false }));
+    t.fetch.setResponder(() => media({ name: "#louvor.mp4", playing: false }));
     t.timers.advance(1000);
     await flush();
     ok(mutedCount(t) === 0, "[gatilho] vídeo parado devolve o mute", String(mutedCount(t)));
   }
 
-  // 8. O canal do módulo Holyrics nunca é mutado pelo gatilho.
+  // 8. O gatilho muta os mesmos 30 canais do botão (sem exceção).
   {
-    const t = ready({ storage: { "ui16.pcChannel": "2" } });
+    const t = ready();
     t.fetch.setResponder(() =>
-      media({ name: "*louvor.mp4", playing: true, duration_ms: 120000, time_ms: 1000 })
+      media({ name: "#louvor.mp4", playing: true, duration_ms: 120000, time_ms: 1000 })
     );
     t.click("triggerToggle");
     await flush();
+    ok(mutedCount(t) === 30, "[gatilho] o gatilho muta os 30 canais dos AUX", String(mutedCount(t)));
     ok(
-      t.conn.auxChannels.get("1-2")._muted === false &&
-        t.conn.auxChannels.get("2-2")._muted === false &&
-        t.conn.auxChannels.get("3-2")._muted === false,
-      "[gatilho] o canal do PC (2) fica de fora nos três AUX"
+      [...t.conn.auxChannels.keys()].every((key) => /^[123]-(1|2|5|6|7|8|9|10|11|12)$/.test(key)),
+      "[gatilho] só os canais 1, 2 e 5 a 12 entram no mute"
     );
-    ok(mutedCount(t) === 27, "[gatilho] com o canal do PC de fora sobram 27 canais", String(mutedCount(t)));
+  }
+
+  // 8b. Sem token: o app pergunta mesmo assim e explica o que falta.
+  {
+    const t = boot(source, { storage: { "ui16.holyricsUrl": "127.0.0.1:4455" } });
+    for (const ch of t.conn.auxChannels.values()) ch.mute$.next(false);
+    t.conn.muteGroups.get(1).state$.next(false);
+    t.fetch.setResponder(() => null); // rede falhando
+    t.click("triggerToggle");
+    await flush();
+    ok(t.fetch.calls.length >= 1, "[gatilho] sem token o app ainda pergunta ao Holyrics");
+    ok(
+      !t.fetch.calls[0].url.includes("token="),
+      "[gatilho] sem token a consulta vai sem o parâmetro token",
+      t.fetch.calls[0].url
+    );
+    has(t.text("triggerStatus"), "gerenciar permissões", "[gatilho] sem token o app diz onde criar o token");
   }
 
   // 9. Desligar o gatilho devolve o mute que ele tinha feito.
   {
     const t = ready();
     t.fetch.setResponder(() =>
-      media({ name: "*louvor.mp4", playing: true, duration_ms: 120000, time_ms: 1000 })
+      media({ name: "#louvor.mp4", playing: true, duration_ms: 120000, time_ms: 1000 })
     );
     t.click("triggerToggle");
     await flush();
@@ -1142,7 +1134,7 @@ async function triggerScenarios(name, source) {
   {
     const t = ready();
     t.fetch.setResponder(() =>
-      media({ name: "*louvor.mp4", playing: true, duration_ms: 120000, time_ms: 118000 })
+      media({ name: "#louvor.mp4", playing: true, duration_ms: 120000, time_ms: 118000 })
     );
     t.click("triggerToggle");
     await flush();

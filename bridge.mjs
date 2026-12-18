@@ -13,10 +13,11 @@
  * estão na mesma origem, o navegador não bloqueia nada.
  *
  * COMO USAR
- *   1. Abra o Godot > Holyrics > Configurações > API Server e anote a porta.
+ *   1. Abra o Godot > Holyrics > Configurações > API Server, ligue "Local" e
+ *      anote a porta (neste PC: 4455).
  *   2. Rode:  node bridge.mjs --holyrics http://127.0.0.1:PORT
  *   3. Abra no navegador: http://localhost:3000
- *   4. No painel, preencha "Endereço do Holyrics" e "Token" e ligue o gatilho.
+ *   4. No painel, preencha "Token" e ligue o gatilho.
  *
  * Se o painel for aberto pelo arquivo direto (file://), a ponte não entra em
  * cena: o app tenta falar direto com o Holyrics e, se o navegador bloquear,
@@ -25,7 +26,7 @@
  * OPÇÕES
  *   --port NNN        porta da ponte (padrão 3000)
  *   --holyrics URL    endereço do API Server do Holyrics
- *                     (padrão http://127.0.0.1:8088 ou a variável HOLYRICS_URL)
+ *                     (padrão http://127.0.0.1:4455 ou a variável HOLYRICS_URL)
  */
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
@@ -41,7 +42,7 @@ function arg(name, fallback) {
 }
 
 const port = Number(arg("--port", process.env.PORT || 3000)) || 3000;
-const defaultTarget = String(arg("--holyrics", process.env.HOLYRICS_URL || "http://127.0.0.1:8088"))
+const defaultTarget = String(arg("--holyrics", process.env.HOLYRICS_URL || "http://127.0.0.1:4455"))
   .trim()
   .replace(/\/+$/, "");
 
