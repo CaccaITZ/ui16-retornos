@@ -77,6 +77,7 @@ let triggerMutedKeys=[];
 let triggerGroupOn=false;
 // Estado da sessão: evita alternância de mute por respostas transitórias do Holyrics.
 let triggerVideoName="",triggerStopConfirmations=0,triggerReleasedForVideo=false;
+let triggerLastTimeMs=NaN;
 let triggerEndpoint="";
 let triggerFailures=0;
 const conn=new SoundcraftUI(IP);
@@ -494,11 +495,17 @@ async function holyricsCall(action){
  let lastError=null;
  for(const candidate of order){
   try{
-   const response=await fetch(candidate.url,{
-    method:"POST",
-    headers:{"Content-Type":"application/json"},
-    body:"{}"
-   });
+   const controller=typeof AbortController!=="undefined"?new AbortController():null;
+   const timeout=setTimeout(()=>{if(controller)controller.abort();},2500);
+   let response;
+   try{
+    response=await fetch(candidate.url,{
+     method:"POST",
+     headers:{"Content-Type":"application/json"},
+     body:"{}",
+     ...(controller?{signal:controller.signal}:{})
+    });
+   }finally{clearTimeout(timeout);}
    const json=await response.json();
    if(!json||json.status==="error")throw new Error((json&&json.error)||"o Holyrics respondeu com erro");
    if(!json.data)throw new Error("resposta inesperada do Holyrics");
@@ -550,12 +557,16 @@ function applyTriggerInfo(info){
  const marked=name.startsWith(TRIGGER_MARK);
  const remaining=(duration>0&&Number.isFinite(time)&&time>=0)?duration-time:Infinity;
  if(playing&&marked){
-  if(triggerVideoName!==name){
+  // Detecta nova reprodução mesmo quando o nome do arquivo é repetido.
+  const restarted=Number.isFinite(time)&&Number.isFinite(triggerLastTimeMs)&&time+1500<triggerLastTimeMs;
+  if(triggerVideoName!==name||restarted){
    triggerVideoName=name;
    triggerReleasedForVideo=false;
+   triggerStopConfirmations=0;
   }
+  if(Number.isFinite(time))triggerLastTimeMs=time;
   triggerStopConfirmations=0;
-  if(remaining<=TRIGGER_END_MS){
+ if(remaining<=TRIGGER_END_MS){
    if(triggerMuted)triggerRelease();
    triggerReleasedForVideo=true;
    setTriggerStatus("Vídeo \""+name+"\" nos últimos 5 segundos — PA e retornos liberados.");
@@ -577,6 +588,7 @@ function applyTriggerInfo(info){
   triggerVideoName="";
   triggerStopConfirmations=0;
   triggerReleasedForVideo=false;
+  triggerLastTimeMs=NaN;
   setTriggerStatus(!playing
    ?"O Holyrics confirmou o fim do vídeo \""+endedName+"\" — o PA voltou."
    :"Vídeo sem # — o mute do vídeo anterior foi devolvido.");
