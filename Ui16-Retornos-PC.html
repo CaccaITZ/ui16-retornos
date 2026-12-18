@@ -462,16 +462,16 @@ async function holyricsCall(action){
   try{
    const controller=typeof AbortController!=="undefined"?new AbortController():null;
    const timeout=setTimeout(()=>{if(controller)controller.abort();},2500);
-   let response;
+   let json;
    try{
-    response=await fetch(candidate.url,{
+    const response=await fetch(candidate.url,{
      method:"POST",
      headers:{"Content-Type":"application/json"},
      body:"{}",
      ...(controller?{signal:controller.signal}:{})
     });
+    json=await response.json();
    }finally{clearTimeout(timeout);}
-   const json=await response.json();
    if(!json||json.status==="error")throw new Error((json&&json.error)||"o Holyrics respondeu com erro");
    if(!json.data)throw new Error("resposta inesperada do Holyrics");
    triggerEndpoint=candidate.id;
@@ -525,7 +525,7 @@ function applyTriggerInfo(info){
   }
   if(Number.isFinite(time))triggerLastTimeMs=time;
   triggerStopConfirmations=0;
- if(remaining<=TRIGGER_END_MS){
+  if(remaining<=TRIGGER_END_MS){
    if(triggerMuted)triggerRelease();
    triggerReleasedForVideo=true;
    setTriggerStatus("Vídeo \""+name+"\" nos últimos 5 segundos — PA e retornos liberados.");
