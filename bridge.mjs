@@ -32,6 +32,8 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { SoundcraftUI } from "soundcraft-ui-connection";
+import { VideoTriggerController } from "./video-trigger.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -45,6 +47,8 @@ const port = Number(arg("--port", process.env.PORT || 3000)) || 3000;
 const defaultTarget = String(arg("--holyrics", process.env.HOLYRICS_URL || "http://127.0.0.1:4455"))
   .trim()
   .replace(/\/+$/, "");
+const defaultMixerIp = String(arg("--mixer", process.env.UI16_IP || "192.168.10.101")).trim();
+const videoTrigger = new VideoTriggerController({ createMixer: ip => new SoundcraftUI(ip), onStatus: s => console.log("[Gatilho]", s.message) });
 
 const CONTENT_TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -108,6 +112,14 @@ async function proxyToHolyrics(res, url) {
   }
 }
 
+async function readJsonBody(req){
+ let body="";for await(const chunk of req){body+=chunk;if(body.length>16384)throw new Error("Corpo da requisição muito grande.")}
+ if(!body)return {};try{return JSON.parse(body)}catch{throw new Error("JSON inválido na requisição.")}
+}
+async function readJsonBody(req){
+ let body="";for await(const chunk of req){body+=chunk;if(body.length>16384)throw new Error("Corpo da requisição muito grande.")}
+ if(!body)return {};try{return JSON.parse(body)}catch{throw new Error("JSON inválido na requisição.")}
+}
 /** serve o painel (e qualquer outro arquivo da pasta) */
 async function serveFile(res, pathname) {
   const relative = pathname === "/" ? "/Ui16-Retornos-PC.html" : pathname;
@@ -151,6 +163,22 @@ const server = createServer(async (req, res) => {
     res.end("endereço inválido");
     return;
   }
+  if(url.pathname==="/trigger/status"&&req.method==="GET"){
+   sendJson(res,200,{ok:true,state:videoTrigger.snapshot()});return;
+  }
+  if(url.pathname==="/trigger/start"&&req.method==="POST"){
+   try{
+    const p=await readJsonBody(req);
+    const state=await videoTrigger.start({holyricsUrl:p.holyricsUrl||defaultTarget,token:p.token||"",mixerIp:p.mixerIp||defaultMixerIp});
+    sendJson(res,200,{ok:true,state});
+   }catch(e){sendJson(res,400,{ok:false,error:e?.message||String(e),state:videoTrigger.snapshot()})}
+   return;
+  }
+  if(url.pathname==="/trigger/stop"&&req.method==="POST"){
+   try{sendJson(res,200,{ok:true,state:await videoTrigger.stop()})}
+   catch(e){sendJson(res,500,{ok:false,error:e?.message||String(e),state:videoTrigger.snapshot()})}
+   return;
+  }
   if (url.pathname.startsWith("/api/")) {
     await proxyToHolyrics(res, url);
     return;
@@ -158,8 +186,13 @@ const server = createServer(async (req, res) => {
   await serveFile(res, url.pathname);
 });
 
+async function shutdown(){try{await videoTrigger.stop()}catch{}server.close(()=>process.exit(0));setTimeout(()=>process.exit(0),1500).unref()}
+process.on("SIGINT",shutdown);
+process.on("SIGTERM",shutdown);
+
 server.listen(port, () => {
   console.log("Ponte do painel Ui16 Retornos rodando em http://localhost:" + port);
-  console.log("Abra esse endereço no navegador (é por ele que o gatilho fala com o Holyrics).");
-  console.log("Holyrics: " + defaultTarget + "  (mude com: node bridge.mjs --holyrics http://IP:PORTA)");
+  console.log("Abra esse endereço no navegador. O gatilho é monitorado pelo Node.js, não pela aba.");
+  console.log("Holyrics: " + defaultTarget + "  (node bridge.mjs --holyrics http://IP:PORTA)");
+  console.log("Ui16: " + defaultMixerIp + "  (node bridge.mjs --mixer IP)");
 });

@@ -63,23 +63,6 @@ const SCENE_SETTLE_MS=900;
 const RESTORE_CONFIRM_TIMEOUT=5000;
 // Janela para confirmar a gravação da cena (toque duplo).
 const SAVE_CONFIRM_WINDOW=6000;
-// --- Gatilho de vídeo (Holyrics) ---
-const TRIGGER_POLL_MS=1000;  // de quanto em quanto tempo perguntar ao Holyrics
-const TRIGGER_END_MS=5000;   // devolve o PA 5 s antes do fim do vídeo
-const TRIGGER_MARK="#";      // marcação exigida na frente do nome do vídeo
-const TRIGGER_DEFAULT_URL="http://127.0.0.1:4455"; // API Server do Holyrics neste PC
-const TRIGGER_BRIDGE="http://127.0.0.1:3000";      // ponte local (bridge.mjs)
-let triggerEnabled=false;
-let triggerTimer=null;
-let triggerBusy=false;
-let triggerMuted=false;
-let triggerMutedKeys=[];
-let triggerGroupOn=false;
-// Estado da sessão: evita alternância de mute por respostas transitórias do Holyrics.
-let triggerVideoName="",triggerStopConfirmations=0,triggerReleasedForVideo=false;
-let triggerLastTimeMs=NaN;
-let triggerEndpoint="";
-let triggerFailures=0;
 const conn=new SoundcraftUI(IP);
 const aux=[conn.master.aux(1),conn.master.aux(2),conn.master.aux(3)];
 const vals=[1,2,3].map(i=>document.getElementById("v"+i));
@@ -433,247 +416,81 @@ combinedMuteButton.addEventListener("click",()=>{
   },800);
  }
 });
-// ===================== GATILHO DE VÍDEO (HOLYRICS) =====================
-// Regras pedidas:
-//   - o mute é ACIONADO na hora em que o vídeo começa a ser exibido;
-//   - é DESACIONADO 5 segundos antes do término do vídeo;
-//   - só vale para vídeos com "#" na frente do nome.
-// O app pergunta ao Holyrics (API Server) o que está tocando e aplica o
-// MUTE GERAL sozinho. O canal do módulo Holyrics nunca é tocado.
+// ===================== GATILHO DE VÍDEO (HOLYRICS / NODE.JS) =====================
+const TRIGGER_DEFAULT_URL="http://127.0.0.1:4455";
+const TRIGGER_BRIDGE="http://127.0.0.1:3000";
 const holyricsUrlInput=document.getElementById("holyricsUrl");
 const holyricsTokenInput=document.getElementById("holyricsToken");
 const triggerToggle=document.getElementById("triggerToggle");
 const triggerStatus=document.getElementById("triggerStatus");
+let triggerEnabled=false,triggerRequestBusy=false,triggerStatusTimer=null;
 
 function triggerConfig(){
  let url="",token="";
- try{
-  url=String(localStorage.getItem("ui16.holyricsUrl")||"").trim();
-  token=String(localStorage.getItem("ui16.holyricsToken")||"").trim();
- }catch(e){}
- // O que está digitado no campo tem prioridade: o operator pode colar o
- // endereço e o token e apertar o botão sem antes sair do campo.
+ try{url=String(localStorage.getItem("ui16.holyricsUrl")||"").trim();token=String(localStorage.getItem("ui16.holyricsToken")||"").trim()}catch{}
  if(holyricsUrlInput&&holyricsUrlInput.value)url=String(holyricsUrlInput.value).trim();
  if(holyricsTokenInput&&holyricsTokenInput.value)token=String(holyricsTokenInput.value).trim();
- if(!url)url=TRIGGER_DEFAULT_URL;
- return {url,token};
+ return {url:url||TRIGGER_DEFAULT_URL,token};
 }
-function normalizeBaseUrl(value){
- let v=String(value||"").trim();
- if(!v)return "";
- if(!/^https?:\/\//i.test(v))v="http://"+v;
- return v.replace(/\/+$/,"");
-}
-function setTriggerStatus(text){if(triggerStatus)triggerStatus.textContent=text;}
-// Endereços possíveis, na ordem de preferência:
-//   1. a ponte local (bridge.mjs) na mesma origem, quando o painel foi aberto por ela;
-//   2. a ponte local pelo endereço fixo (funciona mesmo com o HTML aberto do disco);
-//   3. direto no endereço informado (funciona se o Holyrics liberar o acesso).
-function triggerCandidates(action){
- const {url,token}=triggerConfig();
- const query=token?("?token="+encodeURIComponent(token)):"";
- const target=encodeURIComponent(url||"");
- // O "?" precisa vir sempre: sem token a consulta seria "...Info&target=..."
- // e a ponte leria o nome da ação errado.
- const tail=query+(query?"&":"?")+"target="+target;
- const list=[];
- const onWeb=typeof location!=="undefined"&&location&&/^https?:$/.test(location.protocol||"");
- if(onWeb){
-  list.push({id:"ponte",url:"/api/"+action+tail});
- }
- list.push({id:"ponte-fixa",url:TRIGGER_BRIDGE+"/api/"+action+tail});
- const direct=normalizeBaseUrl(url);
- if(direct)list.push({id:"direto",url:direct+"/api/"+action+query});
- return list;
-}
-async function holyricsCall(action){
- const candidates=triggerCandidates(action);
- if(!candidates.length)throw new Error("endereço e token não informados");
- const order=triggerEndpoint
-  ?candidates.filter(c=>c.id===triggerEndpoint).concat(candidates.filter(c=>c.id!==triggerEndpoint))
-  :candidates;
- let lastError=null;
- for(const candidate of order){
-  try{
-   const controller=typeof AbortController!=="undefined"?new AbortController():null;
-   const timeout=setTimeout(()=>{if(controller)controller.abort();},2500);
-   let json;
-   try{
-    const response=await fetch(candidate.url,{
-     method:"POST",
-     headers:{"Content-Type":"application/json"},
-     body:"{}",
-     ...(controller?{signal:controller.signal}:{})
-    });
-    json=await response.json();
-   }finally{clearTimeout(timeout);}
-   if(!json||json.status==="error")throw new Error((json&&json.error)||"o Holyrics respondeu com erro");
-   if(!json.data)throw new Error("resposta inesperada do Holyrics");
-   triggerEndpoint=candidate.id;
-   return json.data;
-  }catch(err){lastError=err;}
- }
- throw lastError||new Error("não consegui falar com o Holyrics");
-}
-// Aplica o mute do conjunto (grupo do PA + canais dos AUX), guardando o que
-// o próprio gatilho mudou para devolver exatamente o que era dele.
-function triggerEngage(){
- if(triggerMuted)return true;
- // Sem mesa não dá para mandar o mute: melhor avisar do que fingir que mutou.
- if(!connected){
-  setTriggerStatus("A mesa está desconectada — não consegui mutar. Reconectando...");
-  console.warn("[Ui16] Gatilho: mesa desconectada, mute não enviado.");
-  return false;
- }
- const changed=[];
- for(const {key,channel} of activeTargets()){
-  if(auxMuteStates.get(key)!==true){channel.mute();changed.push(key);}
- }
- let group=false;
- if(!muteGroupState){muteGroup1.mute();group=true;}
- triggerMuted=true;
- triggerMutedKeys=changed;
- triggerGroupOn=group;
- console.log("[Ui16] Gatilho de vídeo: mute aplicado.");
- return true;
-}
-function triggerRelease(){
- if(!triggerMuted)return;
- for(const key of triggerMutedKeys){
-  const target=auxInputMutes.find(t=>t.key===key);
-  if(target)target.channel.unmute();
- }
- if(triggerGroupOn)muteGroup1.unmute();
- triggerMuted=false;
- triggerMutedKeys=[];
- triggerGroupOn=false;
- console.log("[Ui16] Gatilho de vídeo: mute devolvido.");
-}
-function applyTriggerInfo(info){
- const name=String(info.name||"").trim();
- const playing=Boolean(info.playing);
- const duration=Number(info.duration_ms)||0;
- const time=Number(info.time_ms);
- const marked=name.startsWith(TRIGGER_MARK);
- const remaining=(duration>0&&Number.isFinite(time)&&time>=0)?duration-time:Infinity;
- if(playing&&marked){
-  // Detecta nova reprodução mesmo quando o nome do arquivo é repetido.
-  const restarted=Number.isFinite(time)&&Number.isFinite(triggerLastTimeMs)&&time+1500<triggerLastTimeMs;
-  if(triggerVideoName!==name||restarted){
-   triggerVideoName=name;
-   triggerReleasedForVideo=false;
-   triggerStopConfirmations=0;
-  }
-  if(Number.isFinite(time))triggerLastTimeMs=time;
-  triggerStopConfirmations=0;
-  if(remaining<=TRIGGER_END_MS){
-   if(triggerMuted)triggerRelease();
-   triggerReleasedForVideo=true;
-   setTriggerStatus("Vídeo \""+name+"\" nos últimos 5 segundos — PA e retornos liberados.");
-   return;
-  }
-  if(!triggerReleasedForVideo&&!triggerMuted){
-   if(triggerEngage())setTriggerStatus("Vídeo \""+name+"\" — PA e retornos MUTADOS.");
-  }
-  return;
- }
- if(triggerVideoName){
-  triggerStopConfirmations++;
-  if(triggerStopConfirmations<2){
-   setTriggerStatus("Aguardando confirmação do término do vídeo...");
-   return;
-  }
-  const endedName=triggerVideoName;
-  if(triggerMuted)triggerRelease();
-  triggerVideoName="";
-  triggerStopConfirmations=0;
-  triggerReleasedForVideo=false;
-  triggerLastTimeMs=NaN;
-  setTriggerStatus(!playing
-   ?"O Holyrics confirmou o fim do vídeo \""+endedName+"\" — o PA voltou."
-   :"Vídeo sem # — o mute do vídeo anterior foi devolvido.");
-  return;
- }
- if(!playing)setTriggerStatus("Ligado. Esperando um vídeo com # na frente do nome...");
- else setTriggerStatus("Vídeo \""+name+"\" (sem #) — o mute fica como está.");
-}
-async function triggerPoll(){
- if(!triggerEnabled||triggerBusy)return;
- triggerBusy=true;
+function triggerBridgeBase(){
  try{
-  const info=await holyricsCall("GetMediaPlayerInfo");
-  triggerFailures=0;
-  applyTriggerInfo(info);
- }catch(err){
-  triggerFailures++;
-  const message=(err&&err.message)||String(err);
-  if(triggerFailures===1){
-   setTriggerStatus("Não consegui falar com o Holyrics: "+message+" — tentando de novo a cada segundo."
-    +(triggerConfig().token?"":" Sem token: crie um em Holyrics > Arquivo > Configurações > API Server > gerenciar permissões (permissão GetMediaPlayerInfo).")
-    +" Se o painel foi aberto com dois cliques (direto do disco), rode a ponte (node bridge.mjs) e abra http://localhost:3000.");
+  if(typeof location!=="undefined"&&/^https?:$/.test(location.protocol||"")){
+   const parsed=new URL(location.href);
+   if(parsed.port==="3000")return location.origin;
   }
-  // Se a resposta sumiu no meio do vídeo, devolve o PA: melhor o PA aberto
-  // do que deixar a igreja inteira no silêncio.
-  if(triggerFailures>=3&&triggerMuted){
-   triggerRelease();
-   setTriggerStatus("Perdi a comunicação com o Holyrics — devolvi o PA para não deixar tudo mudo.");
+ }catch{}
+ return TRIGGER_BRIDGE;
+}
+function setTriggerStatus(message){if(triggerStatus)triggerStatus.textContent=message}
+function renderTriggerState(state){
+ triggerEnabled=Boolean(state&&state.enabled);
+ triggerToggle.textContent=triggerEnabled?"DESLIGAR GATILHO DE VÍDEO":"LIGAR GATILHO DE VÍDEO";
+ triggerToggle.style.background=triggerEnabled?"#a22":"#333";
+ triggerToggle.disabled=false;
+ if(state&&state.message)setTriggerStatus(state.message);
+ else if(!triggerEnabled)setTriggerStatus("Gatilho desligado.");
+}
+async function triggerApi(path,payload){
+ const options=payload===undefined?{method:"GET",cache:"no-store"}:
+  {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)};
+ const response=await fetch(triggerBridgeBase()+path,options);
+ let json;
+ try{json=await response.json()}catch{throw new Error("Resposta inválida da ponte Node.js.")}
+ if(!response.ok||!json||json.ok===false)throw new Error((json&&json.error)||("Ponte Node.js respondeu HTTP "+response.status+"."));
+ return json;
+}
+async function refreshTriggerStatus(){
+ try{const result=await triggerApi("/trigger/status");renderTriggerState(result.state||result)}
+ catch{if(!triggerEnabled)setTriggerStatus("Ponte Node.js indisponível. Inicie com node bridge.mjs para ativar o gatilho.")}
+ finally{triggerStatusTimer=setTimeout(refreshTriggerStatus,2000)}
+}
+async function toggleVideoTrigger(){
+ if(triggerRequestBusy)return;
+ triggerRequestBusy=true;triggerToggle.disabled=true;
+ try{
+  if(triggerEnabled){
+   const result=await triggerApi("/trigger/stop",{});
+   renderTriggerState(result.state||result);
+  }else{
+   const config=triggerConfig();
+   const result=await triggerApi("/trigger/start",{holyricsUrl:config.url,token:config.token,mixerIp:IP});
+   renderTriggerState(result.state||result);
   }
- }finally{triggerBusy=false;}
+ }catch(error){
+  setTriggerStatus((error&&error.message?error.message:String(error))+" Confira se o Node.js está rodando com node bridge.mjs.");
+ }finally{triggerRequestBusy=false;triggerToggle.disabled=false}
 }
-function stopTrigger(){
- triggerEnabled=false;
- if(triggerTimer){clearTimeout(triggerTimer);triggerTimer=null;}
- if(triggerMuted){
-  triggerRelease();
-  setTriggerStatus("Gatilho desligado — o mute que ele tinha feito foi devolvido.");
- }else{
-  setTriggerStatus("Gatilho desligado.");
- }
- triggerToggle.textContent="LIGAR GATILHO DE VÍDEO";
- triggerToggle.style.background="#333";
-}
-triggerToggle.addEventListener("click",()=>{
- if(triggerEnabled){stopTrigger();return;}
- const {url}=triggerConfig();
- if(!normalizeBaseUrl(url)){
-  setTriggerStatus("O endereço do Holyrics está vazio. Deixe "+TRIGGER_DEFAULT_URL+" se o Holyrics roda neste PC.");
-  return;
- }
- // O token é exigido pelo Holyrics, mas quem responde é o servidor: deixamos
- // a consulta acontecer e mostramos o erro dele se faltar token ou permissão.
- triggerEnabled=true;
- triggerEndpoint="";
- triggerFailures=0;
- triggerToggle.textContent="DESLIGAR GATILHO DE VÍDEO";
- triggerToggle.style.background="#a22";
- triggerTimer=setTimeout(function tick(){
-  if(!triggerEnabled)return;
-  triggerPoll();
-  triggerTimer=setTimeout(tick,TRIGGER_POLL_MS);
- },TRIGGER_POLL_MS);
- triggerPoll();
-});
+triggerToggle.addEventListener("click",toggleVideoTrigger);
 if(holyricsUrlInput){
  holyricsUrlInput.value=triggerConfig().url;
- holyricsUrlInput.addEventListener("change",()=>{
-  const value=holyricsUrlInput.value.trim();
-  try{localStorage.setItem("ui16.holyricsUrl",value);}catch(e){}
-  triggerEndpoint="";
- });
+ holyricsUrlInput.addEventListener("change",()=>{try{localStorage.setItem("ui16.holyricsUrl",holyricsUrlInput.value.trim())}catch{}});
 }
 if(holyricsTokenInput){
  holyricsTokenInput.value=triggerConfig().token;
- holyricsTokenInput.addEventListener("change",()=>{
-  const value=holyricsTokenInput.value.trim();
-  try{localStorage.setItem("ui16.holyricsToken",value);}catch(e){}
-  triggerEndpoint="";
- });
+ holyricsTokenInput.addEventListener("change",()=>{try{localStorage.setItem("ui16.holyricsToken",holyricsTokenInput.value.trim())}catch{}});
 }
-// Se a página fechar no meio de um vídeo, o PA não pode ficar mudo.
-if(typeof window!=="undefined"&&window&&window.addEventListener){
- window.addEventListener("beforeunload",()=>{if(triggerMuted)triggerRelease();});
-}
-setTriggerStatus("Desligado. Ligando, o app muta o PA e os retornos no começo de um vídeo com # na frente do nome e devolve 5 segundos antes do fim.");
+// O polling de mídia e o controle da mesa acontecem no Node.js, não nesta aba.
+refreshTriggerStatus();
 
 conn.shows.shows$.subscribe(shows=>{
  console.log("[Ui16] Shows/Snapshots recebidos:",shows);

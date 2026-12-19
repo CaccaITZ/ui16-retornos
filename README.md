@@ -56,19 +56,17 @@ Muta o conjunto sozinho, sem ninguém precisar tocar em nada:
 - **desaciona** 5 segundos antes do término;
 - **só vale para vídeos com `#` na frente do nome** (ex.: `#louvor.mp4`).
 
-O app pergunta ao Holyrics (API Server) o que está tocando e aplica o mesmo
-MUTE GERAL do botão. Ele guarda **o que ele mudou** para devolver só o que
-era dele, e desliga sozinho se a mesa cair, se o painel fechar ou se ele
-perder a comunicação com o Holyrics — o PA nunca fica preso no mudo.
+O processo **Node.js** consulta o Holyrics e controla diretamente a Ui16. O navegador fica apenas com a configuração, o botão ligar/desligar e o status. O monitoramento continua funcionando mesmo com a aba em segundo plano ou fechada. O Node.js guarda **o que ele mudou** para devolver só esses mutes e libera o PA se perder a comunicação com o Holyrics.
 
 ### Passo a passo (roda no mesmo PC do Holyrics)
 
-1. No Holyrics: **Arquivo > Configurações > API Server**. Ligue **Local** e
+1. Instale o **Node.js 22 ou superior** no PC que executa o Holyrics e a Ui16.
+2. No Holyrics: **Arquivo > Configurações > API Server**. Ligue **Local** e
    confira a porta (neste PC: **4455**).
-2. Ainda nessa tela, em **gerenciar permissões**, crie um token com a
+3. Ainda nessa tela, em **gerenciar permissões**, crie um token com a
    permissão `GetMediaPlayerInfo`. Guarde o token (é o mesmo para tudo, o
    painel só usa essa permissão).
-3. No PC, na pasta do app, rode:
+4. No PC, na pasta do app, rode:
 
    ```
    node bridge.mjs
@@ -77,28 +75,18 @@ perder a comunicação com o Holyrics — o PA nunca fica preso no mudo.
    (a ponte já sabe a porta 4455; para outra porta use
    `node bridge.mjs --holyrics http://127.0.0.1:PORTA`).
 
-4. Abra **http://localhost:3000** no navegador.
-5. No painel, em **GATILHO DE VÍDEO (HOLYRICS)**:
+5. Abra **http://localhost:3000** no navegador.
+6. No painel, em **GATILHO DE VÍDEO (HOLYRICS)**:
    - **Endereço do Holyrics**: já vem `http://127.0.0.1:4455` — só mude se
      o Holyrics estiver em outro PC;
    - **Token**: cole o token do passo 2.
-6. Aperte **LIGAR GATILHO DE VÍDEO**. O painel avisa o que está acontecendo
-   a cada segundo.
+7. Aperte **LIGAR GATILHO DE VÍDEO**. O Node.js monitora o Holyrics e controla a Ui16 independentemente do navegador.
 
-### Por que precisa da ponte (`bridge.mjs`)
+### Por que a ponte (`bridge.mjs`) agora controla o gatilho
 
-O navegador bloqueia a leitura de respostas vindas de outra origem (regra do
-CORS) e o API Server do Holyrics não libera isso. A ponte serve o painel e
-repassa as chamadas ao Holyrics **na mesma origem** — o navegador não
-bloqueia nada. Nenhuma biblioteca extra é necessária (só Node 18 ou mais
-novo), e a ponte pode rodar em outra máquina da rede: aponte o painel para o
-IP do PC do Holyrics.
+A ponte serve o painel e mantém o serviço do gatilho no processo Node.js. Ela abre uma conexão própria com a Ui16 usando a biblioteca já instalada no projeto. O navegador não consulta o Holyrics nem envia comandos de mute; apenas liga/desliga o serviço e mostra o status. O processo Node.js precisa permanecer aberto no PC.
 
-**Dá para abrir o HTML com dois cliques (direto do disco)?** Dá — desde que a
-ponte esteja rodando. Nesse caso o painel chama a ponte pelo endereço fixo
-`http://127.0.0.1:3000` (a ponte libera o acesso de fora com CORS). Sem a ponte
-rodando, o gatilho não consegue falar com o Holyrics e o painel avisa isso na
-tela.
+**Dá para abrir o HTML com dois cliques (direto do disco)?** Sim — desde que a ponte esteja rodando. O painel chama `http://127.0.0.1:3000` para controlar o serviço Node.js. Fechar o painel não interrompe o gatilho; para desligá-lo, use o botão ou encerre o processo Node.js.
 
 ## Compilação do APK (opcional)
 

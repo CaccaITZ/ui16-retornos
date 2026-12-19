@@ -919,267 +919,63 @@ function muteScenarios(name, source) {
 muteScenarios("src/main.js", sourceFromMainJs());
 muteScenarios("Ui16-Retornos-PC.html", sourceFromHtml());
 
-/* ------------------- GATILHO DE VÍDEO (HOLYRICS) ------------------- */
-/** deixa as promises do contexto vm resolverem antes de conferir o resultado */
-const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
-
-async function triggerScenarios(name, source) {
-  console.log(`\n=== ${name} — GATILHO DE VÍDEO ===`);
-
-  const media = (data) => ({ status: "ok", data });
-  const storage = {
-    "ui16.holyricsUrl": "127.0.0.1:8088",
-    "ui16.holyricsToken": "abc123",
-  };
-
-  /** app pronto: mesa conectada, estado lido e gatilho configurado */
-  const ready = (opts = {}) => {
-    const t = boot(source, { ...opts, storage: { ...storage, ...(opts.storage || {}) } });
-    t.conn.status$.next({ type: "OPEN" });
-    for (const ch of t.conn.auxChannels.values()) ch.mute$.next(false);
-    t.conn.muteGroups.get(1).state$.next(false);
-    return t;
-  };
-  const groupCalls = (t) => t.conn.muteGroups.get(1).calls;
-  const mutedCount = (t) =>
-    [...t.conn.auxChannels.values()].filter((c) => c._muted === true).length;
-
-  // 1. Desligado por padrão: nada é consultado no Holyrics.
-  {
-    const t = ready();
-    has(t.text("triggerStatus"), "Desligado", "[gatilho] começa desligado");
-    ok(t.fetch.calls.length === 0, "[gatilho] não consulta o Holyrics enquanto está desligado");
-  }
-
-  // 2. Sem nada configurado: o app usa o endereço padrão deste PC.
-  {
-    const t = boot(source, { storage: {} });
-    t.fetch.setResponder(() => media({ name: "louvor.mp4", playing: false }));
-    t.click("triggerToggle");
-    await flush();
-    ok(t.fetch.calls.length >= 1, "[gatilho] liga mesmo sem preencher nada");
-    ok(
-      t.fetch.calls[0].url ===
-        "http://127.0.0.1:3000/api/GetMediaPlayerInfo?target=http%3A%2F%2F127.0.0.1%3A4455",
-      "[gatilho] sem endereço configurado usa o padrão do Holyrics deste PC (pela ponte)",
-      t.fetch.calls[0].url
-    );
-  }
-
-  // 3. Ligado: o app pergunta ao Holyrics pelo endpoint certo.
-  {
-    const t = ready();
-    t.fetch.setResponder(() => media({ name: "louvor.mp4", playing: false }));
-    t.click("triggerToggle");
-    await flush();
-    ok(t.fetch.calls.length >= 1, "[gatilho] consulta o Holyrics ao ligar");
-    ok(
-      t.fetch.calls[0].url ===
-        "http://127.0.0.1:3000/api/GetMediaPlayerInfo?token=abc123&target=127.0.0.1%3A8088",
-      "[gatilho] usa o endereço e o token informados",
-      t.fetch.calls[0].url
-    );
-    has(t.text("triggerToggle"), "DESLIGAR", "[gatilho] o botão passa a desligar");
-  }
-
-  // 4. Vídeo com # na frente do nome: muta o PA e os retornos.
-  {
-    const t = ready();
-    t.fetch.setResponder(() =>
-      media({ name: "#louvor.mp4", playing: true, duration_ms: 120000, time_ms: 1000 })
-    );
-    t.click("triggerToggle");
-    await flush();
-    ok(groupCalls(t).includes("mute"), "[gatilho] vídeo com # liga o Mute Group 01", JSON.stringify(groupCalls(t)));
-    ok(mutedCount(t) === 30, "[gatilho] vídeo com # muta os 30 canais dos AUX", String(mutedCount(t)));
-    has(t.text("triggerStatus"), "MUTADOS", "[gatilho] avisa que o mute foi aplicado");
-  }
-
-  // 5. Vídeo SEM #: o app não mexe em nada.
-  {
-    const t = ready();
-    t.fetch.setResponder(() =>
-      media({ name: "louvor.mp4", playing: true, duration_ms: 120000, time_ms: 1000 })
-    );
-    t.click("triggerToggle");
-    await flush();
-    ok(groupCalls(t).length === 0, "[gatilho] vídeo sem # não toca no Mute Group 01", JSON.stringify(groupCalls(t)));
-    ok(mutedCount(t) === 0, "[gatilho] vídeo sem # não muta os AUX");
-  }
-
-  // 6. Cinco segundos antes do fim: o PA e os retornos voltam.
-  {
-    const t = ready();
-    t.fetch.setResponder(() =>
-      media({ name: "#louvor.mp4", playing: true, duration_ms: 120000, time_ms: 1000 })
-    );
-    t.click("triggerToggle");
-    await flush();
-    ok(mutedCount(t) === 30, "[gatilho] (preparo) o mute entrou");
-    // agora o vídeo está a 4 segundos do fim
-    t.fetch.setResponder(() =>
-      media({ name: "#louvor.mp4", playing: true, duration_ms: 120000, time_ms: 116000 })
-    );
-    t.timers.advance(1000);
-    await flush();
-    ok(groupCalls(t).includes("unmute"), "[gatilho] 5 s antes do fim o Mute Group 01 volta", JSON.stringify(groupCalls(t)));
-    ok(mutedCount(t) === 0, "[gatilho] 5 s antes do fim os AUX voltam", String(mutedCount(t)));
-  }
-
-  // 7. O vídeo para antes da hora: o PA volta na hora.
-  {
-    const t = ready();
-    t.fetch.setResponder(() =>
-      media({ name: "#louvor.mp4", playing: true, duration_ms: 120000, time_ms: 1000 })
-    );
-    t.click("triggerToggle");
-    await flush();
-    t.fetch.setResponder(() => media({ name: "#louvor.mp4", playing: false }));
-    t.timers.advance(1000);
-    await flush();
-    ok(mutedCount(t) === 0, "[gatilho] vídeo parado devolve o mute", String(mutedCount(t)));
-  }
-
-  // 8. O gatilho muta os mesmos 30 canais do botão (sem exceção).
-  {
-    const t = ready();
-    t.fetch.setResponder(() =>
-      media({ name: "#louvor.mp4", playing: true, duration_ms: 120000, time_ms: 1000 })
-    );
-    t.click("triggerToggle");
-    await flush();
-    ok(mutedCount(t) === 30, "[gatilho] o gatilho muta os 30 canais dos AUX", String(mutedCount(t)));
-    ok(
-      [...t.conn.auxChannels.keys()].every((key) => /^[123]-(1|2|5|6|7|8|9|10|11|12)$/.test(key)),
-      "[gatilho] só os canais 1, 2 e 5 a 12 entram no mute"
-    );
-  }
-
-  // 8b. Sem token: o app pergunta mesmo assim e explica o que falta.
-  {
-    const t = boot(source, { storage: { "ui16.holyricsUrl": "127.0.0.1:4455" } });
-    for (const ch of t.conn.auxChannels.values()) ch.mute$.next(false);
-    t.conn.muteGroups.get(1).state$.next(false);
-    t.fetch.setResponder(() => null); // rede falhando
-    t.click("triggerToggle");
-    await flush();
-    ok(t.fetch.calls.length >= 1, "[gatilho] sem token o app ainda pergunta ao Holyrics");
-    ok(
-      !t.fetch.calls[0].url.includes("token="),
-      "[gatilho] sem token a consulta vai sem o parâmetro token",
-      t.fetch.calls[0].url
-    );
-    has(t.text("triggerStatus"), "gerenciar permissões", "[gatilho] sem token o app diz onde criar o token");
-  }
-
-  // 9. Desligar o gatilho devolve o mute que ele tinha feito.
-  {
-    const t = ready();
-    t.fetch.setResponder(() =>
-      media({ name: "#louvor.mp4", playing: true, duration_ms: 120000, time_ms: 1000 })
-    );
-    t.click("triggerToggle");
-    await flush();
-    ok(mutedCount(t) === 30, "[gatilho] (preparo) o mute entrou");
-    t.click("triggerToggle");
-    ok(groupCalls(t).includes("unmute"), "[gatilho] desligar devolve o Mute Group 01");
-    ok(mutedCount(t) === 0, "[gatilho] desligar devolve os AUX", String(mutedCount(t)));
-    has(t.text("triggerToggle"), "LIGAR", "[gatilho] o botão volta a ligar");
-  }
-
-  // 10. O painel aberto pela ponte local usa a ponte (mesma origem).
-  {
-    const t = ready({ location: { protocol: "http:", origin: "http://localhost:3000" } });
-    t.fetch.setResponder(() => media({ name: "louvor.mp4", playing: false }));
-    t.click("triggerToggle");
-    await flush();
-    ok(
-      t.fetch.calls[0].url.startsWith("/api/GetMediaPlayerInfo"),
-      "[gatilho] com o painel servido pela ponte, a consulta sai pela ponte",
-      t.fetch.calls[0].url
-    );
-  }
-
-  // 10b. Painel aberto do disco (file://): a ponte é chamada pelo endereço fixo.
-  {
-    const t = ready();
-    t.fetch.setResponder(() => media({ name: "louvor.mp4", playing: false }));
-    t.click("triggerToggle");
-    await flush();
-    ok(
-      t.fetch.calls[0].url.startsWith("http://127.0.0.1:3000/api/GetMediaPlayerInfo?"),
-      "[gatilho] com o HTML aberto do disco, a consulta sai pela ponte local",
-      t.fetch.calls[0].url
-    );
-    ok(
-      t.fetch.calls[0].url.includes("target="),
-      "[gatilho] a ponte recebe para onde repassar a consulta",
-      t.fetch.calls[0].url
-    );
-  }
-
-  // 11. Holyrics sem resposta: o app avisa e não trava.
-  {
-    const t = ready();
-    t.fetch.setResponder(() => null);
-    t.click("triggerToggle");
-    await flush();
-    has(t.text("triggerStatus"), "Não consegui falar com o Holyrics", "[gatilho] avisa que não conseguiu falar com o Holyrics");
-    ok(mutedCount(t) === 0, "[gatilho] sem resposta do Holyrics o PA fica como está");
-  }
-
-  // 12. O que foi digitado no campo vale, mesmo sem sair dele (sem "change").
-  {
-    const t = boot(source, { storage: {} });
-    for (const ch of t.conn.auxChannels.values()) ch.mute$.next(false);
-    t.conn.muteGroups.get(1).state$.next(false);
-    t.els.get("holyricsUrl").value = "127.0.0.1:8088";
-    t.els.get("holyricsToken").value = "abc123";
-    t.fetch.setResponder(() => media({ name: "louvor.mp4", playing: false }));
-    t.click("triggerToggle");
-    await flush();
-    ok(t.fetch.calls.length >= 1, "[gatilho] usa o que foi digitado no campo", String(t.fetch.calls.length));
-    ok(
-      t.fetch.calls[0].url.includes("token=abc123"),
-      "[gatilho] o token digitado vai na consulta",
-      t.fetch.calls[0].url
-    );
-  }
-
-  // 13. Vídeo já nos últimos 5 segundos: o painel explica, sem mexer no mute.
-  {
-    const t = ready();
-    t.fetch.setResponder(() =>
-      media({ name: "#louvor.mp4", playing: true, duration_ms: 120000, time_ms: 118000 })
-    );
-    t.click("triggerToggle");
-    await flush();
-    has(t.text("triggerStatus"), "últimos 5 segundos", "[gatilho] explica o vídeo nos últimos 5 segundos");
-    ok(mutedCount(t) === 0, "[gatilho] vídeo nos últimos 5 s não muta nada", String(mutedCount(t)));
-  }
-
-  // 14. Sem mesa conectada, o gatilho NÃO pode dizer que mutou.
-  {
-    const t = boot(source, { storage: { ...storage } });
-    for (const ch of t.conn.auxChannels.values()) ch.mute$.next(false);
-    t.conn.muteGroups.get(1).state$.next(false);
-    t.fetch.setResponder(() =>
-      media({ name: "#louvor.mp4", playing: true, duration_ms: 60000, time_ms: 10000 })
-    );
-    t.click("triggerToggle");
-    await flush();
-    ok(mutedCount(t) === 0, "[gatilho] sem mesa, nenhum mute é enviado");
-    ok(
-      !t.text("triggerStatus").includes("MUTADOS"),
-      "[gatilho] sem mesa, o app não finge que mutou",
-      t.text("triggerStatus")
-    );
-    has(t.text("triggerStatus"), "desconectada", "[gatilho] sem mesa, o app avisa que está desconectado");
-  }
+/* ------------------- GATILHO NODE.JS ------------------- */
+async function triggerScenarios(name,source){
+ console.log(`\n=== ${name} — GATILHO NODE.JS ===`);
+ const storage={"ui16.holyricsUrl":"127.0.0.1:8088","ui16.holyricsToken":"abc123"};
+ const flush=()=>new Promise(resolve=>setTimeout(resolve,0));
+ {
+  const t=boot(source,{storage});
+  t.fetch.setResponder(()=>({ok:true,state:{enabled:false,message:"Gatilho desligado."}}));
+  await flush();
+  ok(t.fetch.calls.some(c=>c.url.endsWith("/trigger/status")),"[gatilho] consulta status Node ao abrir");
+  ok(!t.fetch.calls.some(c=>String(c.url).includes("GetMediaPlayerInfo")),"[gatilho] navegador não consulta Holyrics");
+ }
+ {
+  const t=boot(source,{storage});
+  t.fetch.setResponder((url,init)=>{
+   if(url.endsWith("/trigger/start")){
+    const p=JSON.parse(init.body);
+    ok(p.holyricsUrl==="127.0.0.1:8088","[gatilho] envia endereço configurado");
+    ok(p.token==="abc123","[gatilho] envia token configurado");
+    ok(p.mixerIp==="192.168.10.101","[gatilho] envia IP da Ui16");
+    return {ok:true,state:{enabled:true,message:"Node.js monitorando."}};
+   }
+   return {ok:true,state:{enabled:false,message:"Desligado."}};
+  });
+  t.click("triggerToggle");await flush();
+  ok(t.fetch.calls.some(c=>c.url.endsWith("/trigger/start")),"[gatilho] botão inicia serviço Node");
+  ok(!t.fetch.calls.some(c=>String(c.url).includes("GetMediaPlayerInfo")),"[gatilho] browser não faz polling");
+  has(t.text("triggerToggle"),"DESLIGAR","[gatilho] botão reflete serviço ligado");
+  has(t.text("triggerStatus"),"Node.js monitorando","[gatilho] exibe status do Node");
+ }
+ {
+  const t=boot(source,{storage});
+  t.fetch.setResponder(url=>url.endsWith("/trigger/status")
+   ?{ok:true,state:{enabled:true,message:"Vídeo MUTADO."}}
+   :{ok:true,state:{enabled:false,message:"Gatilho desligado."}});
+  t.click("triggerToggle");await flush();t.click("triggerToggle");await flush();
+  ok(t.fetch.calls.some(c=>c.url.endsWith("/trigger/stop")),"[gatilho] botão desliga serviço Node");
+  has(t.text("triggerToggle"),"LIGAR","[gatilho] botão reflete serviço desligado");
+ }
+ {
+  const t=boot(source,{storage:{}});
+  t.els.get("holyricsUrl").value="127.0.0.1:4455";
+  t.els.get("holyricsToken").value="token-digitado";
+  t.fetch.setResponder((url,init)=>{
+   if(url.endsWith("/trigger/start")){
+    const p=JSON.parse(init.body);
+    ok(p.holyricsUrl==="127.0.0.1:4455","[gatilho] usa endereço digitado");
+    ok(p.token==="token-digitado","[gatilho] usa token digitado");
+   }
+   return {ok:true,state:{enabled:true,message:"Ativo."}};
+  });
+  t.click("triggerToggle");await flush();
+  ok(t.fetch.calls.some(c=>c.url.endsWith("/trigger/start")),"[gatilho] inicia com valores digitados");
+ }
 }
-
-await triggerScenarios("src/main.js", sourceFromMainJs());
-await triggerScenarios("Ui16-Retornos-PC.html", sourceFromHtml());
+await triggerScenarios("src/main.js",sourceFromMainJs());
+await triggerScenarios("Ui16-Retornos-PC.html",sourceFromHtml());
 
 /* ------------------- CSS de proteção ------------------- */
 console.log("\n=== CSS de proteção ===");
