@@ -25,6 +25,7 @@
  *                     (padrão http://127.0.0.1:4455 ou a variável HOLYRICS_URL)
  */
 import { createServer } from "node:http";
+import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -183,8 +184,17 @@ process.on("SIGINT",shutdown);
 process.on("SIGTERM",shutdown);
 
 server.listen(port, () => {
-  console.log("Ponte do painel Ui16 Retornos rodando em http://localhost:" + port);
-  console.log("Abra esse endereço no navegador. O gatilho é monitorado pelo Node.js, não pela aba.");
+  const panelUrl = "http://localhost:" + port;
+  console.log("Ponte do painel Ui16 Retornos rodando em " + panelUrl);
+  console.log("O gatilho é monitorado pelo Node.js, não pela aba.");
   console.log("Holyrics: " + defaultTarget + "  (node bridge.mjs --holyrics http://IP:PORTA)");
   console.log("Ui16: " + defaultMixerIp + "  (node bridge.mjs --mixer IP)");
+
+  // No Windows, abre automaticamente o painel no navegador padrão.
+  // Use --no-open para iniciar a ponte sem abrir uma nova aba.
+  if (process.platform === "win32" && !process.argv.includes("--no-open")) {
+    execFile("cmd.exe", ["/c", "start", "", panelUrl], { windowsHide: true }, error => {
+      if (error) console.warn("Não foi possível abrir o navegador automaticamente:", error.message);
+    });
+  }
 });
