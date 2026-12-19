@@ -358,9 +358,6 @@ function syncCombinedMuteButton(){
   combinedMuteButton.style.background="#333";
   combinedMuteStatus.textContent="Conjunto desativado: Grupo 01 do PA inativo e "+count+"/"+total+" mutes AUX ativos. Toque para ativar todos.";
  }
- if(triggerMuted){
-  combinedMuteStatus.textContent+=" (O gatilho de vídeo está controlando este mute.)";
- }
 }
 for(let auxNo=1;auxNo<=3;auxNo++){
  for(const channelNo of MUTE_CHANNELS){
@@ -566,10 +563,6 @@ conn.status$.subscribe(s=>{
  }else if(s.type==="ERROR"||s.type==="CLOSE"||s.type==="CLOSING"){
   connected=false;
   // Sem mesa não dá para manter o mute do gatilho: devolve tudo.
-  if(triggerMuted){
-   triggerRelease();
-   setTriggerStatus("A mesa desconectou — o mute do gatilho foi devolvido.");
-  }
   const lost=pendingScene;
   clearPending();
   clearTimeout(listTimer);
