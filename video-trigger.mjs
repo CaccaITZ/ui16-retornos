@@ -1,5 +1,5 @@
 const CHANNELS=[1,2,5,6,7,8,9,10,11,12];
-const POLL_MS=1000, END_MS=5000, REQUEST_TIMEOUT_MS=2500, READY_TIMEOUT_MS=10000;
+const POLL_MS=1000, END_MS=8000, REQUEST_TIMEOUT_MS=2500, READY_TIMEOUT_MS=10000;
 const bool=v=>v===true||v===1||v==="1";
 function normalizeUrl(value){
  let s=String(value||"").trim();
@@ -93,7 +93,7 @@ export class VideoTriggerController{
    const restarted=Number.isFinite(time)&&Number.isFinite(this.lastTime)&&time+1500<this.lastTime;
    if(this.videoName!==name||restarted){this.videoName=name;this.released=false;this.stopCount=0}
    if(Number.isFinite(time))this.lastTime=time;this.stopCount=0;
-   if(remaining<=END_MS){if(this.muted)this.release();this.released=true;this.status('Vídeo "'+name+'" nos últimos 5 segundos — PA e retornos liberados.');return}
+   if(remaining<=END_MS){if(this.muted)this.release();this.released=true;this.status('Vídeo "'+name+'" nos últimos 8 segundos — PA e retornos liberados.');return}
    if(!this.released&&!this.muted&&this.engage())this.status('Vídeo "'+name+'" — PA e retornos MUTADOS.');
    return;
   }
