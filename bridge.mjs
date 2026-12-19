@@ -3,14 +3,10 @@
  * Ponte local do painel "Ui16 Retornos" (versão PC).
  *
  * POR QUE ISTO EXISTE
- * O gatilho de vídeo pergunta ao Holyrics o que está tocando, usando o
- * "API Server" do próprio Holyrics (HTTP). O navegador, porém, bloqueia a
- * leitura de respostas de outra origem (regra do CORS) — e o API Server do
- * Holyrics não envia os cabeçalhos que liberam isso.
- *
- * Esta ponte resolve o problema sem instalar nada: ela serve o painel e
- * repassa as chamadas /api/... para o Holyrics. Como o painel e a ponte
- * estão na mesma origem, o navegador não bloqueia nada.
+ * A ponte serve o painel e mantém o gatilho de vídeo no processo Node.js.
+ * O próprio Node consulta o API Server do Holyrics e controla a Ui16 por
+ * uma conexão independente do navegador. As rotas /api/... abaixo ficam
+ * disponíveis para compatibilidade com chamadas antigas do painel.
  *
  * COMO USAR
  *   1. Abra o Godot > Holyrics > Configurações > API Server, ligue "Local" e

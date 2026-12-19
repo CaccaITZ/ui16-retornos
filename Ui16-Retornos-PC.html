@@ -405,14 +405,11 @@ function triggerConfig(){
  if(holyricsTokenInput&&holyricsTokenInput.value)token=String(holyricsTokenInput.value).trim();
  return {url:url||TRIGGER_DEFAULT_URL,token};
 }
-function triggerBridgeBase(){
- try{
-  if(typeof location!=="undefined"&&/^https?:$/.test(location.protocol||"")){
-   const parsed=new URL(location.href);
-   if(parsed.port==="3000")return location.origin;
-  }
- }catch{}
- return TRIGGER_BRIDGE;
+function triggerBridgeBases(){
+ const bases=[];
+ try{if(typeof location!=="undefined"&&/^https?:$/.test(location.protocol||""))bases.push(location.origin)}catch{}
+ bases.push(TRIGGER_BRIDGE);
+ return [...new Set(bases)];
 }
 function setTriggerStatus(message){if(triggerStatus)triggerStatus.textContent=message}
 function renderTriggerState(state){
@@ -426,11 +423,17 @@ function renderTriggerState(state){
 async function triggerApi(path,payload){
  const options=payload===undefined?{method:"GET",cache:"no-store"}:
   {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)};
- const response=await fetch(triggerBridgeBase()+path,options);
- let json;
- try{json=await response.json()}catch{throw new Error("Resposta inválida da ponte Node.js.")}
- if(!response.ok||!json||json.ok===false)throw new Error((json&&json.error)||("Ponte Node.js respondeu HTTP "+response.status+"."));
- return json;
+ let lastError=null;
+ for(const base of triggerBridgeBases()){
+  try{
+   const response=await fetch(base+path,options);
+   let json;
+   try{json=await response.json()}catch{throw new Error("Resposta inválida da ponte Node.js.")}
+   if(!response.ok||!json||json.ok===false)throw new Error((json&&json.error)||("Ponte Node.js respondeu HTTP "+response.status+"."));
+   return json;
+  }catch(error){lastError=error}
+ }
+ throw lastError||new Error("Ponte Node.js indisponível.");
 }
 async function refreshTriggerStatus(){
  try{const result=await triggerApi("/trigger/status");renderTriggerState(result.state||result)}
