@@ -1,5 +1,3 @@
-import { setTimeout as delay } from "node:timers/promises";
-
 const CHANNELS=[1,2,5,6,7,8,9,10,11,12];
 const POLL_MS=1000, END_MS=5000, REQUEST_TIMEOUT_MS=2500, READY_TIMEOUT_MS=10000;
 const bool=v=>v===true||v===1||v==="1";
@@ -19,7 +17,7 @@ export class VideoTriggerController{
   this.conn=null;this.group=null;this.channels=new Map();this.states=new Map();this.groupState=null;this.subs=[];
   this.url="";this.token="";this.mixerIp="";this.timer=null;this.abort=null;this.busy=false;this.failures=0;
   this.videoName="";this.stopCount=0;this.released=false;this.lastTime=NaN;
-  this.muted=false;this.changed=[];this.groupChanged=false;this.readyResolve=null;
+  this.muted=false;this.changed=[];this.groupChanged=false;this.readyResolve=null;this.releasing=false;
  }
  snapshot(){return {enabled:this.enabled,connected:this.connected,ready:this.ready,message:this.message,videoName:this.videoName,muted:this.muted,failures:this.failures}}
  status(message){this.message=String(message);try{this.onStatus(this.snapshot())}catch{}}
@@ -41,7 +39,10 @@ export class VideoTriggerController{
    if(["ERROR","CLOSE","CLOSING"].includes(s?.type)){this.connected=false;if(this.enabled)this.status(this.muted?"Ui16 desconectada durante o vídeo. Aguardando reconexão para devolver os mutes.":"Ui16 desconectada; o Node.js continua monitorando o Holyrics.")}
   }));
   try{
-   await Promise.race([Promise.resolve(this.conn.connect()),delay(READY_TIMEOUT_MS).then(()=>{throw new Error("Tempo esgotado ao conectar à Ui16.")})]);
+   let connectTimer;
+   try{
+    await Promise.race([Promise.resolve(this.conn.connect()),new Promise((_,reject)=>{connectTimer=setTimeout(()=>reject(new Error("Tempo esgotado ao conectar à Ui16.")),READY_TIMEOUT_MS)})]);
+   }finally{clearTimeout(connectTimer)}
    if(!this.ready)await new Promise((resolve,reject)=>{
     const timer=setTimeout(()=>{this.readyResolve=null;reject(new Error("A Ui16 conectou, mas não enviou o estado inicial dos mutes."))},READY_TIMEOUT_MS);
     this.readyResolve=()=>{clearTimeout(timer);resolve()};
@@ -54,7 +55,7 @@ export class VideoTriggerController{
  checkReady(){
   this.ready=this.groupState!==null&&[...this.states.values()].every(v=>v!==null);
   if(this.ready&&this.readyResolve){const fn=this.readyResolve;this.readyResolve=null;fn()}
-  if(this.ready&&this.muted&&this.connected)this.reconcile();
+  if(this.ready&&this.muted&&this.connected&&!this.releasing)this.reconcile();
  }
  async requestInfo(){
   const u=new URL(this.url+"/api/GetMediaPlayerInfo");if(this.token)u.searchParams.set("token",this.token);
@@ -105,8 +106,11 @@ export class VideoTriggerController{
  release(){
   if(!this.muted)return true;
   if(!this.connected||!this.ready){this.status("Ui16 desconectada. Os mutes alterados estão guardados para devolução após reconexão.");return false}
-  for(const key of this.changed){const ch=this.channels.get(key);if(ch&&this.states.get(key)!==false)ch.unmute()}
-  if(this.groupChanged&&this.groupState!==false)this.group.unmute();
+  this.releasing=true;
+  try{
+   for(const key of this.changed){const ch=this.channels.get(key);if(ch&&this.states.get(key)!==false)ch.unmute()}
+   if(this.groupChanged&&this.groupState!==false)this.group.unmute();
+  }finally{this.releasing=false}
   this.muted=false;this.changed=[];this.groupChanged=false;return true;
  }
  reconcile(){
