@@ -116,10 +116,6 @@ async function readJsonBody(req){
  let body="";for await(const chunk of req){body+=chunk;if(body.length>16384)throw new Error("Corpo da requisição muito grande.")}
  if(!body)return {};try{return JSON.parse(body)}catch{throw new Error("JSON inválido na requisição.")}
 }
-async function readJsonBody(req){
- let body="";for await(const chunk of req){body+=chunk;if(body.length>16384)throw new Error("Corpo da requisição muito grande.")}
- if(!body)return {};try{return JSON.parse(body)}catch{throw new Error("JSON inválido na requisição.")}
-}
 /** serve o painel (e qualquer outro arquivo da pasta) */
 async function serveFile(res, pathname) {
   const relative = pathname === "/" ? "/Ui16-Retornos-PC.html" : pathname;

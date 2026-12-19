@@ -954,7 +954,8 @@ async function triggerScenarios(name,source){
   t.fetch.setResponder(url=>url.endsWith("/trigger/status")
    ?{ok:true,state:{enabled:true,message:"Vídeo MUTADO."}}
    :{ok:true,state:{enabled:false,message:"Gatilho desligado."}});
-  t.click("triggerToggle");await flush();t.click("triggerToggle");await flush();
+  t.timers.advance(2000);await flush();
+  t.click("triggerToggle");await flush();
   ok(t.fetch.calls.some(c=>c.url.endsWith("/trigger/stop")),"[gatilho] botão desliga serviço Node");
   has(t.text("triggerToggle"),"LIGAR","[gatilho] botão reflete serviço desligado");
  }
