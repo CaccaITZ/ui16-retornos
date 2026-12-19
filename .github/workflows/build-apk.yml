@@ -1,11 +1,10 @@
 name: Build APK
 
 on:
+  # O APK e gerado sob demanda: Actions > Build APK > Run workflow.
+  # Assim nao sai um APK novo a cada push — primeiro o HTML e validado no PC
+  # (ver o doc de atualizacao) e so depois a versao Android e compilada.
   workflow_dispatch:
-  push:
-    branches: [ main ]
-  pull_request:
-    branches: [ main ]
 
 permissions:
   contents: read

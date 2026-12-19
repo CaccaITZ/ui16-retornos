@@ -5,6 +5,8 @@
   "description": "Controle de retornos AUX 1-3 e Mute Group 01 para Soundcraft Ui16.",
   "scripts": {
     "build": "vite build",
+    "test": "node test/scenes.test.mjs && node test/video-trigger.test.mjs",
+    "bridge": "node bridge.mjs",
     "cap:add": "cap add android",
     "cap:sync": "cap sync android"
   },
@@ -16,5 +18,8 @@
   "devDependencies": {
     "@capacitor/cli": "7.6.9",
     "vite": "7.1.7"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }
