@@ -41,7 +41,7 @@ export class VideoTriggerController{
   }));
   try{
    let connectTimer;
-   try{await Promise.race([Promise.resolve(this.conn.connect()),new Promise((_,reject)=>{connectTimer=setTimeout(()=>reject(new Error("Tempo esgotado ao conectar à Ui16.")),READY_TIMEOUT_MS)})]}
+   try{await Promise.race([Promise.resolve(this.conn.connect()),new Promise((_,reject)=>{connectTimer=setTimeout(()=>reject(new Error("Tempo esgotado ao conectar à Ui16.")),READY_TIMEOUT_MS)})])}
    finally{clearTimeout(connectTimer)}
    if(!this.ready)await new Promise((resolve,reject)=>{
     const timer=setTimeout(()=>{this.readyResolve=null;reject(new Error("A Ui16 conectou, mas não enviou o estado inicial dos mutes."))},READY_TIMEOUT_MS);
