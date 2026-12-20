@@ -37,11 +37,11 @@ Requer Holyrics 2.29 ou superior.
 
 ## Detalhe técnico do Mute Group 01
 
-Na Ui16, os Mute Groups são controlados pela máscara `mgmask`. O grupo 01 corresponde ao bit 0. A adaptação altera somente esse bit e preserva os demais. O controle dos envios AUX usa a integração Soundcraft comunitária (`jsc.soundcraft.conn(...).aux(...).input(...)`).
+Na Ui16, os Mute Groups são controlados pela máscara `mgmask`. O grupo 01 corresponde ao bit 0. A adaptação altera somente esse bit e preserva os demais. Como o include comunitário não armazena `mgmask` no cache por padrão, o módulo envolve `saveStateFromMessage` para guardar também esse campo recebido pelo WebSocket, sem substituir nem alterar os demais tratamentos da biblioteca. O controle dos envios AUX usa a integração Soundcraft comunitária (`jsc.soundcraft.conn(...).aux(...).input(...)`).
 
 ## Limitações de validação
 
-O código foi revisado contra a documentação pública do Holyrics, do include Soundcraft e da biblioteca `soundcraft-ui-connection`. Os testes simulados não substituem o teste físico na Ui16. Antes de uso em culto, validar no equipamento:
+O código foi revisado contra a documentação pública do Holyrics, do include Soundcraft e da biblioteca `soundcraft-ui-connection`. Os testes simulados incluídos em `holyrics-module/test/` cobrem o fluxo de mute, restauração, máscara de grupos, vídeos sem marcador e clipes curtos. Eles não substituem o teste físico na Ui16. Antes de uso em culto, validar no equipamento:
 
 - leitura e escrita de `mgmask` através do include `soundcraft.js`;
 - endereçamento dos 30 envios AUX;
