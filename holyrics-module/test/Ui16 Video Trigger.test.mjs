@@ -128,4 +128,27 @@ function makeHarness(initialMask = 0) {
   assert.equal([...h.states.values()].some(Boolean), false, 'closing deve devolver os mutes do módulo');
 }
 
+
+{
+  const h = makeHarness(0b1); // Mute Group 01 já estava ativo antes do vídeo.
+  h.context.ui16VT_onDisplaying({ name: '#grupo-ja-mutado.mp4' });
+  assert.equal(h.mask, 0b1);
+  h.context.ui16VT_onClosing({ name: '#grupo-ja-mutado.mp4' });
+  assert.equal(h.mask, 0b1, 'o grupo que já estava mutado deve continuar mutado');
+}
+
+{
+  const h = makeHarness();
+  h.player = {
+    isPlaying: () => true,
+    getMediaName: () => '#curto.mp4',
+    getMedia: () => '/media/#curto.mp4',
+    getDuration: () => 5000,
+    getCurrentTime: () => 0,
+  };
+  h.context.ui16VT_onDisplaying({ name: '#curto.mp4' });
+  assert.equal(h.context.ui16VT_session.muted, false, 'vídeo de até 8 segundos não deve sofrer mute breve');
+  assert.equal(h.writes.length, 0);
+}
+
 console.log('Ui16 Video Trigger: testes simulados aprovados.');
