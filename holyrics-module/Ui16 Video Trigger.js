@@ -169,13 +169,14 @@ function ui16VT_normalizeName(value) {
 
 function ui16VT_sameMedia(session, player) {
     if (!session || !player) return false;
-    var names = [];
-    try { names.push(player.getMediaName()); } catch (e) {}
-    try { names.push(player.getMedia()); } catch (e) {}
-    var expected = ui16VT_normalizeName(session.label);
-    if (!expected) return true;
-    for (var i = 0; i < names.length; i++) {
-        if (ui16VT_normalizeName(names[i]) === expected) return true;
+    var actual = [];
+    var expected = [session.label, session.key];
+    try { actual.push(player.getMediaName()); } catch (e) {}
+    try { actual.push(player.getMedia()); } catch (e) {}
+    for (var i = 0; i < actual.length; i++) {
+        for (var j = 0; j < expected.length; j++) {
+            if (expected[j] && ui16VT_normalizeName(actual[i]) === ui16VT_normalizeName(expected[j])) return true;
+        }
     }
     return false;
 }
