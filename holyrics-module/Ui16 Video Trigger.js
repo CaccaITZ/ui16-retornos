@@ -309,9 +309,10 @@ function ui16VT_onDisplaying(obj) {
     var key = ui16VT_mediaKey(obj);
     if (label.charAt(0) !== '#') {
         if (ui16VT_session && ui16VT_session.muted) {
-            ui16VT_release(ui16VT_session, 'início de vídeo sem #');
+            if (ui16VT_release(ui16VT_session, 'início de vídeo sem #')) ui16VT_session = null;
+        } else {
+            ui16VT_session = null;
         }
-        ui16VT_session = null;
         ui16VT_serial++;
         ui16VT_log('Vídeo ignorado (nome sem #): {}', [label]);
         return;
@@ -350,6 +351,21 @@ function ui16VT_onDisplaying(obj) {
         changedChannels: [],
         groupChanged: false
     };
+
+    // Se o gatilho chegar já nos últimos 8 segundos, não cria um mute breve.
+    try {
+        var player = h.getPlayer();
+        if (player && ui16VT_sameMedia(ui16VT_session, player)) {
+            var duration = Number(player.getDuration());
+            var current = Number(player.getCurrentTime());
+            if (isFinite(duration) && duration > 0 && isFinite(current) && current >= 0 && duration - current <= ui16VT_END_MS) {
+                ui16VT_session.released = true;
+                ui16VT_log('Vídeo {} já está nos últimos 8 segundos; mute não aplicado.', [label]);
+                return;
+            }
+        }
+    } catch (e) {}
+
     ui16VT_engage(ui16VT_session);
 }
 
