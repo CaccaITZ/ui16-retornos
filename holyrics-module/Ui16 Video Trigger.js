@@ -372,8 +372,10 @@ function ui16VT_onDisplaying(obj) {
 function ui16VT_onClosing(obj) {
     if (!ui16VT_session) return;
     var key = ui16VT_mediaKey(obj);
+    var label = ui16VT_mediaLabel(obj);
     // O fechamento atrasado de um vídeo anterior não pode liberar o próximo.
     if (key && ui16VT_session.key && key !== ui16VT_session.key) return;
+    if (!key && label && ui16VT_session.label && ui16VT_normalizeName(label) !== ui16VT_normalizeName(ui16VT_session.label)) return;
     if (ui16VT_release(ui16VT_session, 'evento closing do Holyrics')) {
         ui16VT_session = null;
     }
