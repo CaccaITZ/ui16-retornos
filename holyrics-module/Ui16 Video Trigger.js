@@ -96,6 +96,30 @@ function ui16VT_target(receiverID, bus, channel) {
     return jsc.soundcraft.conn(receiverID).aux(bus).input(channel);
 }
 
+function ui16VT_patchSoundcraftStateCache() {
+    if (!jsc.soundcraft || typeof jsc.soundcraft.saveStateFromMessage !== 'function') {
+        throw 'A integração soundcraft.js não disponibiliza saveStateFromMessage.';
+    }
+    var current = jsc.soundcraft.saveStateFromMessage;
+    if (current.ui16VT_mgmask_patch === true) return;
+
+    var wrapped = function(ws, msg) {
+        current(ws, msg);
+        var rows = String(msg || '').split('\n');
+        for (var i = 0; i < rows.length; i++) {
+            var row = rows[i];
+            var index = row.indexOf('SETD^mgmask^');
+            if (index < 0) continue;
+            var value = parseInt(row.substring(index + 12).split('^')[0], 10);
+            if (!isNaN(value) && ws && typeof ws.put === 'function') {
+                ws.put('SETD^mgmask', value);
+            }
+        }
+    };
+    wrapped.ui16VT_mgmask_patch = true;
+    jsc.soundcraft.saveStateFromMessage = wrapped;
+}
+
 function ui16VT_readMask(receiverID) {
     var value = jsc.soundcraft.getSettings(receiverID, 'SETD^mgmask');
     if (value === null || value === undefined || value === '') {
@@ -424,6 +448,8 @@ function triggers(module) {
 
 function startup(module) {
     ui16VT_module = module;
+    try { ui16VT_patchSoundcraftStateCache(); }
+    catch (e) { ui16VT_log('Não foi possível preparar leitura de mgmask: {}', [ui16VT_errorText(e)]); }
     ui16VT_UID = ui16VT_ID + (module && module.id ? module.id : '');
     ui16VT_session = null;
     ui16VT_serial = 0;
