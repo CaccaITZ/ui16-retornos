@@ -11,6 +11,8 @@ function makeHarness(initialMask = 0) {
   const states = new Map();
   const writes = [];
   let mask = initialMask;
+  const cache = new Map();
+  const ws = { put: (key, value) => cache.set(key, value), get: key => cache.get(key) ?? null };
   let player = {
     isPlaying: () => true,
     getMediaName: () => '#demo.mp4',
@@ -36,11 +38,13 @@ function makeHarness(initialMask = 0) {
         },
       }),
     }),
-    getSettings: (_id, key) => key === 'SETD^mgmask' ? mask : null,
+    saveStateFromMessage: () => {},
+    getSettings: (_id, key) => key === 'SETD^mgmask' ? ws.get(key) : null,
     request: (_id, command) => {
       const match = /^SETD\^mgmask\^(\d+)$/.exec(command);
       if (!match) throw new Error('unexpected command ' + command);
       mask = Number(match[1]);
+      soundcraft.saveStateFromMessage(ws, command);
       writes.push('mask:' + mask);
     },
   };
@@ -67,6 +71,7 @@ function makeHarness(initialMask = 0) {
   vm.createContext(context);
   vm.runInContext(source, context, { filename: 'Ui16 Video Trigger.js' });
   context.startup({ id: 'test-instance', settings: { digital_mixer_id: 'ui16' } });
+  soundcraft.saveStateFromMessage(ws, 'SETD^mgmask^' + initialMask);
   return {
     context, states, writes, logs,
     get mask() { return mask; },
