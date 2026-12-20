@@ -15,6 +15,7 @@
  *
  * Requer Holyrics 2.29+ e integração Soundcraft configurada em Receptores.
  */
+//#import soundcraft
 
 var ui16VT_ID = 'ui16_video_trigger';
 var ui16VT_UID = ui16VT_ID;
@@ -333,8 +334,9 @@ function ui16VT_onClosing(obj) {
     var key = ui16VT_mediaKey(obj);
     // O fechamento atrasado de um vídeo anterior não pode liberar o próximo.
     if (key && ui16VT_session.key && key !== ui16VT_session.key) return;
-    ui16VT_release(ui16VT_session, 'evento closing do Holyrics');
-    ui16VT_session = null;
+    if (ui16VT_release(ui16VT_session, 'evento closing do Holyrics')) {
+        ui16VT_session = null;
+    }
     ui16VT_serial++;
 }
 
@@ -346,8 +348,9 @@ function ui16VT_loop() {
         var player = h.getPlayer();
         var playing = player && player.isPlaying();
         if (!playing) {
-            ui16VT_release(session, 'player parado');
-            if (ui16VT_session === session) ui16VT_session = null;
+            if (ui16VT_release(session, 'player parado')) {
+                if (ui16VT_session === session) ui16VT_session = null;
+            }
             return;
         }
 
@@ -356,8 +359,9 @@ function ui16VT_loop() {
         if (!ui16VT_sameMedia(session, player)) {
             var age = new Date().getTime() - session.startedAt;
             if (age > 2500) {
-                ui16VT_release(session, 'mídia atual diferente');
-                if (ui16VT_session === session) ui16VT_session = null;
+                if (ui16VT_release(session, 'mídia atual diferente')) {
+                    if (ui16VT_session === session) ui16VT_session = null;
+                }
             }
             return;
         }
